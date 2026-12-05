@@ -80,7 +80,15 @@ ignore = [
                          # jsonwebtoken 11 -> p256 0.13.2 / p384 0.13.1 ->
                          # elliptic-curve 0.13.8; fixed in crypto-bigint 0.7.6+
                          # which has no stable elliptic-curve 0.14 release yet.
-    "RUSTSEC-2026-0440", # astral-tokio-tar unmaintained notice, via testcontainers 0.27.3
+    "RUSTSEC-2026-0543", # chrono 0.4.45 unmaintained, no safe upgrade available. Used
+                         # directly by authkestra's crates and also via sqlx 0.8.6,
+                         # diesel 2.3.12, sea-orm 1.1.20 and cedar-policy-core 4.12.0.
+                         # Remove once those dependents move off chrono (or chrono is
+                         # maintained again).
+    "RUSTSEC-2026-0594", # cookie 0.16.2 private cookie nonces can repeat in processes
+                         # that fork; pinned by actix-web 4.18.2 (cookie ^0.16). The
+                         # 0.18 copy is already at 0.18.3. Remove once actix-web moves
+                         # to cookie 0.18.
     "RUSTSEC-2026-0459", # libsqlite3-sys 0.30.1 local crafted -wal page-size mismatch
                          # (CVE-2026-119375), pinned transitively by sqlx-sqlite 0.8.6
                          # (latest stable); fixed in libsqlite3-sys 0.39.0+, remove once
