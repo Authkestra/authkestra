@@ -197,7 +197,7 @@ use std::sync::Arc;
 async fn main() -> std::io::Result<()> {
     let session_store: Arc<dyn SessionStore> = Arc::new(MemoryStore::default());
     // `TokenManager::new(secret: &[u8], issuer: Option<String>)`
-    let token_manager = Arc::new(TokenManager::new(b"your-secret", None));
+    let token_manager = Arc::new(TokenManager::new(b"your-secret", None).expect("valid HMAC secret"));
     let session_config = SessionConfig::default();
 
     HttpServer::new(move || {

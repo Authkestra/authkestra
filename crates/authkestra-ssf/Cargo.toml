@@ -20,7 +20,7 @@ async-trait = "0.1"
 # `crate::verify` for why `alg: "none"` and a missing/wrong `typ` cannot be told apart from a
 # corrupt token any other way.
 base64 = "0.22.1"
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0.18"

@@ -100,6 +100,7 @@ fn build_engine() -> AkApiEngine {
     Engine::builder()
         .provider(OAuth2Flow::new(MockOAuthProvider))
         .jwt_secret(b"integration-test-secret-at-least-32-bytes-long!")
+        .expect("valid HMAC secret")
         .build()
 }
 

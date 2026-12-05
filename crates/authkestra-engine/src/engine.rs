@@ -189,8 +189,20 @@ impl<S, T> EngineBuilder<S, T> {
     }
 
     /// Set the JWT secret for the default token manager.
-    pub fn jwt_secret(self, secret: &[u8]) -> EngineBuilder<S, Configured<Arc<TokenManager>>> {
-        self.token_manager(Arc::new(TokenManager::new(secret, None)))
+    ///
+    /// The setter returns a `Result` rather than deferring to [`build`](Self::build):
+    /// `build` is infallible and typestate-checked, and this is where the
+    /// secret is consumed, so the error surfaces at the call that caused it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AuthError::Token`] if `secret` is empty (`jsonwebtoken` 12
+    /// rejects empty HMAC keys).
+    pub fn jwt_secret(
+        self,
+        secret: &[u8],
+    ) -> Result<EngineBuilder<S, Configured<Arc<TokenManager>>>, AuthError> {
+        Ok(self.token_manager(Arc::new(TokenManager::new(secret, None)?)))
     }
 
     /// Set the session configuration.
@@ -251,7 +263,10 @@ impl<S, T> Engine<S, T> {
             validation.leeway = crate::token::DEFAULT_LEEWAY_SECS;
             let token_data = jsonwebtoken::decode::<crate::auth::state::MfaTokenClaims>(
                 &mfa_token,
-                &jsonwebtoken::DecodingKey::from_secret(&self.mfa_jwt_secret),
+                &jsonwebtoken::DecodingKey::from_secret(&self.mfa_jwt_secret).map_err(|e| {
+                    tracing::error!(error = %e, "invalid MFA continuation key");
+                    AuthError::Internal(e.to_string())
+                })?,
                 &validation,
             )
             .map_err(|e| {
@@ -497,7 +512,10 @@ impl<S, T> Engine<S, T> {
             let mfa_token = jsonwebtoken::encode(
                 &jsonwebtoken::Header::default(),
                 &claims,
-                &jsonwebtoken::EncodingKey::from_secret(&self.mfa_jwt_secret),
+                &jsonwebtoken::EncodingKey::from_secret(&self.mfa_jwt_secret).map_err(|e| {
+                    tracing::error!(error = %e, "invalid MFA continuation key");
+                    AuthError::Internal(e.to_string())
+                })?,
             )
             // Not covered by a test, and deliberately so: HS256 signing
             // with a fixed 32-byte secret has no reachable failure mode, so

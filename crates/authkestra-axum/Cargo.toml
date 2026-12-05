@@ -20,7 +20,7 @@ authkestra-devsig = { workspace = true, optional = true }
 authkestra-policy = { workspace = true, optional = true }
 authkestra-ssf = { workspace = true, optional = true, default-features = false }
 axum = { version = "0.8.8", features = ["macros"] }
-jsonwebtoken = "11"
+jsonwebtoken = "12"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tower-cookies = "0.11.0"

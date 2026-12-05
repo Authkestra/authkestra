@@ -389,7 +389,7 @@ impl TokenManager {
     /// # use authkestra_engine::token::sd_jwt::DisclosableClaim;
     /// # use authkestra_engine::TokenManager;
     /// # use std::collections::HashMap;
-    /// let manager = TokenManager::new(b"example-secret", Some("issuer".to_string()));
+    /// let manager = TokenManager::new(b"example-secret", Some("issuer".to_string())).expect("valid HMAC secret");
     /// let issued = manager.issue_sd_jwt(
     ///     "user-1".to_string(),
     ///     3600,
@@ -495,7 +495,7 @@ impl TokenManager {
     /// # use authkestra_engine::token::sd_jwt::DisclosableClaim;
     /// # use authkestra_engine::TokenManager;
     /// # use std::collections::HashMap;
-    /// let manager = TokenManager::new(b"example-secret", Some("issuer".to_string()));
+    /// let manager = TokenManager::new(b"example-secret", Some("issuer".to_string())).expect("valid HMAC secret");
     /// let issued = manager.issue_sd_jwt(
     ///     "user-1".to_string(),
     ///     3600,
@@ -546,6 +546,7 @@ MC4CAQAwBQYDK2VwBCIEIKIPR2jojpdobYr1M/pjIRuMONpZGYQ+y5yxSqKX9T9/
 
     fn hs256_manager() -> TokenManager {
         TokenManager::new(b"sd-jwt-test-secret", Some("issuer".to_string()))
+            .expect("valid HMAC secret")
     }
 
     fn ed25519_manager() -> TokenManager {

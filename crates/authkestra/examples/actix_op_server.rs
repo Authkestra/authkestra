@@ -57,7 +57,9 @@ async fn main() -> std::io::Result<()> {
     // The token manager's `iss` claim must equal `OpConfig::issuer` below, or
     // relying parties will reject every id_token this OP mints.
     let token_secret = resolve_token_secret();
-    let token_manager = Arc::new(TokenManager::new(&token_secret, Some(issuer.clone())));
+    let token_manager = Arc::new(
+        TokenManager::new(&token_secret, Some(issuer.clone())).expect("valid HMAC secret"),
+    );
 
     // Open a single Redis client and share it across all stores via different key prefixes.
     // This avoids opening multiple TCP connections to Redis.

@@ -66,10 +66,10 @@ async fn state(
     };
     (
         op_store,
-        Arc::new(TokenManager::new(
-            b"super_secret_key_that_is_long_enough_for_hmac",
-            None,
-        )),
+        Arc::new(
+            TokenManager::new(b"super_secret_key_that_is_long_enough_for_hmac", None)
+                .expect("valid HMAC secret"),
+        ),
         OpConfig {
             issuer: ISSUER.to_string(),
             scopes_supported: vec!["custom".to_string()],

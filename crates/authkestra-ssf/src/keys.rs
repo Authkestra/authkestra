@@ -120,14 +120,19 @@ mod tests {
 
     #[tokio::test]
     async fn single_key_resolver_ignores_kid() {
-        let resolver = SingleKeyResolver::new(DecodingKey::from_secret(b"secret"));
+        let resolver = SingleKeyResolver::new(
+            DecodingKey::from_secret(b"secret").expect("non-empty HMAC secret"),
+        );
         assert!(resolver.resolve("https://iss/", None).await.is_ok());
         assert!(resolver.resolve("https://iss/", Some("any")).await.is_ok());
     }
 
     #[tokio::test]
     async fn static_key_resolver_matches_on_kid() {
-        let resolver = StaticKeyResolver::new().with_key("k1", DecodingKey::from_secret(b"secret"));
+        let resolver = StaticKeyResolver::new().with_key(
+            "k1",
+            DecodingKey::from_secret(b"secret").expect("non-empty HMAC secret"),
+        );
         assert!(resolver.resolve("https://iss/", Some("k1")).await.is_ok());
         assert_eq!(
             resolver
@@ -145,8 +150,14 @@ mod tests {
     #[tokio::test]
     async fn static_key_resolver_replaces_a_duplicate_kid() {
         let resolver = StaticKeyResolver::default()
-            .with_key("k1", DecodingKey::from_secret(b"first"))
-            .with_key("k1", DecodingKey::from_secret(b"second"));
+            .with_key(
+                "k1",
+                DecodingKey::from_secret(b"first").expect("non-empty HMAC secret"),
+            )
+            .with_key(
+                "k1",
+                DecodingKey::from_secret(b"second").expect("non-empty HMAC secret"),
+            );
         assert!(resolver.resolve("https://iss/", Some("k1")).await.is_ok());
     }
 

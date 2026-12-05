@@ -519,7 +519,7 @@ mod tests {
         let verifier = Arc::new(
             SetVerifier::builder("https://idp/")
                 .algorithms([jsonwebtoken::Algorithm::HS256])
-                .key(jsonwebtoken::DecodingKey::from_secret(b"s"))
+                .key(jsonwebtoken::DecodingKey::from_secret(b"s").expect("non-empty HMAC secret"))
                 .build()
                 .unwrap(),
         );
@@ -536,7 +536,7 @@ mod tests {
         let verifier = Arc::new(
             SetVerifier::builder("https://idp/")
                 .algorithms([jsonwebtoken::Algorithm::HS256])
-                .key(jsonwebtoken::DecodingKey::from_secret(b"s"))
+                .key(jsonwebtoken::DecodingKey::from_secret(b"s").expect("non-empty HMAC secret"))
                 .build()
                 .unwrap(),
         );

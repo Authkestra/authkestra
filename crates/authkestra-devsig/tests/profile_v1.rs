@@ -311,7 +311,7 @@ fn vectors(m: &Mint) -> Vec<Vector> {
                         b64url(canonical(&json!({ "alg": "HS256", "jwk": m.device.jwk })).as_bytes()),
                         b64url(canonical(&claims).as_bytes()),
                     );
-                    let mac = jsonwebtoken::crypto::sign(input.as_bytes(), &jsonwebtoken::EncodingKey::from_secret(b"shared"), Algorithm::HS256).expect("hmac");
+                    let mac = jsonwebtoken::crypto::sign(input.as_bytes(), &jsonwebtoken::EncodingKey::from_secret(b"shared").expect("non-empty HMAC secret"), Algorithm::HS256).expect("hmac");
                     format!("{input}.{mac}")
                 },
                 att.clone(),

@@ -38,7 +38,12 @@ fn mint_credential_change_set(session_id: &str) -> String {
         }
     });
 
-    encode(&header, &claims, &EncodingKey::from_secret(SECRET)).expect("valid JWT")
+    encode(
+        &header,
+        &claims,
+        &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
+    )
+    .expect("valid JWT")
 }
 
 #[actix_web::test]
@@ -46,7 +51,7 @@ async fn test_challenger_actix_push_receiver_malformed_and_invalid_content_types
     let verifier = SetVerifier::builder(ISSUER)
         .audience(AUDIENCE)
         .algorithms([Algorithm::HS256])
-        .key(DecodingKey::from_secret(SECRET))
+        .key(DecodingKey::from_secret(SECRET).expect("non-empty HMAC secret"))
         .build()
         .expect("verifier build");
 
@@ -128,7 +133,8 @@ async fn test_challenger_actix_push_receiver_malformed_and_invalid_content_types
     let untrusted_token = encode(
         &untrusted_header,
         &untrusted_claims,
-        &EncodingKey::from_secret(b"wrong-untrusted-secret-key-32-bytes!"),
+        &EncodingKey::from_secret(b"wrong-untrusted-secret-key-32-bytes!")
+            .expect("non-empty HMAC secret"),
     )
     .unwrap();
 

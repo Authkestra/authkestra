@@ -40,7 +40,12 @@ fn mint_test_set(session_id: &str) -> String {
         }
     });
 
-    encode(&header, &claims, &EncodingKey::from_secret(SECRET)).expect("valid JWT")
+    encode(
+        &header,
+        &claims,
+        &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
+    )
+    .expect("valid JWT")
 }
 
 #[tokio::test]
@@ -48,7 +53,7 @@ async fn test_axum_ssf_receiver_routes_and_revocation() {
     let verifier = SetVerifier::builder(ISSUER)
         .audience(AUDIENCE)
         .algorithms([Algorithm::HS256])
-        .key(DecodingKey::from_secret(SECRET))
+        .key(DecodingKey::from_secret(SECRET).expect("non-empty HMAC secret"))
         .build()
         .expect("verifier build");
 

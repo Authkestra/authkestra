@@ -353,7 +353,8 @@ mod mfa_token_leeway {
         jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,
-            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret),
+            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret)
+                .expect("non-empty HMAC secret"),
         )
         .expect("signing the MFA token should succeed")
     }
@@ -557,7 +558,8 @@ mod authenticate_error_paths {
         jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,
-            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret),
+            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret)
+                .expect("non-empty HMAC secret"),
         )
         .expect("signing should succeed")
     }
@@ -724,7 +726,8 @@ mod authenticate_error_paths {
         jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,
-            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret),
+            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret)
+                .expect("non-empty HMAC secret"),
         )
         .expect("signing should succeed")
     }
@@ -1072,7 +1075,8 @@ mod amr_step_up_bookkeeping {
         let legacy_token = jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &legacy_claims,
-            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret),
+            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret)
+                .expect("non-empty HMAC secret"),
         )
         .unwrap();
 
@@ -1173,7 +1177,8 @@ mod recovery_code_step_up {
         jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,
-            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret),
+            &jsonwebtoken::EncodingKey::from_secret(&engine.mfa_jwt_secret)
+                .expect("non-empty HMAC secret"),
         )
         .expect("signing the MFA token should succeed")
     }

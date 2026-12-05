@@ -695,7 +695,7 @@ pub(crate) mod tests {
         let forged = jsonwebtoken::encode(
             &Header::new(Algorithm::HS256),
             &good_claims(),
-            &EncodingKey::from_secret(&public_key_bytes),
+            &EncodingKey::from_secret(&public_key_bytes).expect("non-empty HMAC secret"),
         )
         .unwrap();
 
