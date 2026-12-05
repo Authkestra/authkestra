@@ -328,19 +328,22 @@ pub struct TokenManager {
 impl TokenManager {
     /// Creates a TokenManager for symmetric signing (HS256).
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if `secret` is empty: `jsonwebtoken` 12 rejects empty HMAC keys.
-    pub fn new(secret: &[u8], issuer: Option<String>) -> Self {
-        Self {
-            encoding_key: EncodingKey::from_secret(secret).expect("HMAC secret must not be empty"),
-            decoding_key: DecodingKey::from_secret(secret).expect("HMAC secret must not be empty"),
+    /// Returns [`AuthError::Token`] if `secret` is empty: `jsonwebtoken` 12
+    /// rejects empty HMAC keys.
+    pub fn new(secret: &[u8], issuer: Option<String>) -> Result<Self, AuthError> {
+        Ok(Self {
+            encoding_key: EncodingKey::from_secret(secret)
+                .map_err(|e| AuthError::Token(e.to_string()))?,
+            decoding_key: DecodingKey::from_secret(secret)
+                .map_err(|e| AuthError::Token(e.to_string()))?,
             issuer,
             kid: None,
             alg: Algorithm::HS256,
             public_jwk: None,
             leeway: DEFAULT_LEEWAY_SECS,
-        }
+        })
     }
 
     /// Creates a TokenManager for asymmetric signing (RS256).
@@ -468,7 +471,7 @@ impl TokenManager {
     ///
     /// ```
     /// # use authkestra_engine::token::TokenManager;
-    /// let manager = TokenManager::new(b"secret", None).with_leeway(0);
+    /// let manager = TokenManager::new(b"secret", None).expect("valid HMAC secret").with_leeway(0);
     /// ```
     ///
     /// Raising it instead widens the window in which an expired token is
@@ -955,7 +958,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_token_manager_issuance() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -977,7 +981,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn access_tokens_include_client_audience_claim_and_type() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = test_identity();
         let token = manager
             .issue_access_token(
@@ -1015,7 +1020,7 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn access_tokens_carry_the_given_issuer_without_one_on_the_manager() {
-        let manager = TokenManager::new(b"secret", None);
+        let manager = TokenManager::new(b"secret", None).expect("valid HMAC secret");
         let token = manager
             .issue_access_token(
                 "https://op.example",
@@ -1116,7 +1121,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_id_token() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1138,7 +1144,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     }
     #[test]
     fn test_token_manager_audience_validation() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1165,7 +1172,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_custom_token_sets_typ_and_no_aud() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let mut extra = HashMap::new();
         extra.insert("cnf".to_string(), serde_json::json!({"jkt": "abc"}));
@@ -1188,7 +1196,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// exercised on `issue_custom_token`.
     #[test]
     fn test_issue_custom_token_jti_override_round_trips() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let mut extra = HashMap::new();
         extra.insert(
@@ -1209,7 +1218,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_user_token_with_extra_round_trips_custom_claims() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1239,7 +1249,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_user_token_wrapper_still_has_empty_extra() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1265,7 +1276,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// caller's value, not a generated one.
     #[test]
     fn test_issue_user_token_with_extra_jti_override_no_duplicate_key() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1303,7 +1315,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// generated UUIDv4 is still stamped when the caller doesn't supply one.
     #[test]
     fn test_issue_user_token_with_extra_default_jti_is_still_generated_uuid() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1326,7 +1339,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_client_token_with_extra_round_trips_custom_claims() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let mut extra = HashMap::new();
         extra.insert("roles".to_string(), serde_json::json!(["admin", "billing"]));
@@ -1344,7 +1358,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_client_token_wrapper_still_has_empty_extra() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let token = manager
             .issue_client_token("client-1", 3600, None, None)
@@ -1359,7 +1374,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// exercised on the client (M2M) token path.
     #[test]
     fn test_issue_client_token_with_extra_jti_override_round_trips() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let mut extra = HashMap::new();
         extra.insert(
@@ -1380,7 +1396,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
 
     #[test]
     fn test_issue_id_token_with_extra_round_trips_custom_claims() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1418,7 +1435,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
         // Documents the precedence chosen in `issue_id_token_with_extra`:
         // the explicit `nonce` parameter always overrides a `"nonce"` entry
         // supplied via `extra`.
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1455,7 +1473,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// exercised on the id-token path.
     #[test]
     fn test_issue_id_token_with_extra_jti_override_round_trips() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1749,7 +1768,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// (which turns `Validation::validate_aud` off) makes no difference.
     #[test]
     fn test_validate_token_accepts_array_aud() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let raw_claims = serde_json::json!({
             "iss": "issuer",
@@ -1780,7 +1800,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// introduced.
     #[test]
     fn test_validate_token_still_accepts_string_aud() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
         let identity = Identity {
             provider_id: "mock".to_string(),
             external_id: "user123".to_string(),
@@ -1840,7 +1861,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     #[test]
     fn test_issue_custom_token_rejects_extra_colliding_with_named_claims() {
         let manager =
-            TokenManager::new(b"probe-secret", Some("https://issuer.example".to_string()));
+            TokenManager::new(b"probe-secret", Some("https://issuer.example".to_string()))
+                .expect("valid HMAC secret");
 
         let mut extra: HashMap<String, serde_json::Value> = HashMap::new();
         extra.insert("iss".into(), serde_json::json!("https://caller.example"));
@@ -1868,7 +1890,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// the companion test below pins the list against `Claims` itself.
     #[test]
     fn test_every_named_claim_field_is_rejected_on_every_issuance_path() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         for field in NAMED_CLAIM_FIELDS {
             let one = |value: serde_json::Value| {
@@ -1976,7 +1999,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// documented override rather than being caught by the new check.
     #[test]
     fn test_non_colliding_extra_and_jti_override_still_work() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let mut extra = HashMap::new();
         extra.insert("api_key_id".to_string(), serde_json::json!("key-abc"));
@@ -2009,7 +2033,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
     /// unreachable.
     #[test]
     fn test_id_token_nonce_still_stamped_after_collision_check() {
-        let manager = TokenManager::new(b"secret", Some("issuer".to_string()));
+        let manager =
+            TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret");
 
         let token = manager
             .issue_id_token_with_extra(
@@ -2079,7 +2104,7 @@ mod leeway_tests {
     }
 
     fn manager() -> TokenManager {
-        TokenManager::new(SECRET, None)
+        TokenManager::new(SECRET, None).expect("valid HMAC secret")
     }
 
     /// Pins the claim made in `DEFAULT_LEEWAY_SECS`'s own documentation.
@@ -2320,6 +2345,7 @@ mod leeway_tests {
         .expect("signing should succeed");
 
         let err = TokenManager::new(SECRET, Some("https://op.example".to_string()))
+            .expect("valid HMAC secret")
             .with_leeway(0)
             .validate_token(&token, Some("api"))
             .expect_err("future nbf must be rejected");
@@ -2332,7 +2358,8 @@ mod leeway_tests {
     #[test]
     fn validate_token_rejects_missing_or_null_aud_and_iss_when_configured() {
         let now = chrono::Utc::now().timestamp() as usize;
-        let manager = TokenManager::new(SECRET, Some("https://op.example".to_string()));
+        let manager = TokenManager::new(SECRET, Some("https://op.example".to_string()))
+            .expect("valid HMAC secret");
 
         // Missing `aud` when `expected_aud` is provided
         let no_aud_payload = serde_json::json!({

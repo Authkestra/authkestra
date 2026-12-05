@@ -98,10 +98,10 @@ async fn main() {
         .session_store(Arc::new(MemoryStore::<
             authkestra_engine::auth::session::Session,
         >::new()))
-        .token_manager(Arc::new(authkestra::core::TokenManager::new(
-            &token_secret,
-            Some(issuer.clone()),
-        )))
+        .token_manager(Arc::new(
+            authkestra::core::TokenManager::new(&token_secret, Some(issuer.clone()))
+                .expect("valid HMAC secret"),
+        ))
         .build();
 
     let op_store: Arc<dyn authkestra_op::CloneableOpStore> = Arc::new(CompositeOpStore::new(

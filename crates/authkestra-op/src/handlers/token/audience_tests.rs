@@ -277,7 +277,8 @@ async fn without_a_manager_issuer_codes_are_redeemed_with_the_ops_issuer() {
         MemoryStore::<RefreshToken>::new(),
         devices,
     );
-    let tokens = TokenManager::new(b"super_secret_key_that_is_long_enough_for_hmac", None);
+    let tokens = TokenManager::new(b"super_secret_key_that_is_long_enough_for_hmac", None)
+        .expect("valid HMAC secret");
 
     let requests = [
         TokenRequest {

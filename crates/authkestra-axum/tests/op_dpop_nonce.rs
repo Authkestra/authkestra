@@ -95,10 +95,10 @@ async fn app(nonces: Option<DpopNonces>) -> Router {
     };
     let state = AppState {
         op_store,
-        tokens: Arc::new(TokenManager::new(
-            b"super_secret_key_that_is_long_enough_for_hmac",
-            None,
-        )),
+        tokens: Arc::new(
+            TokenManager::new(b"super_secret_key_that_is_long_enough_for_hmac", None)
+                .expect("valid HMAC secret"),
+        ),
         config: OpConfig {
             issuer: ISSUER.to_string(),
             scopes_supported: vec!["custom".to_string()],
