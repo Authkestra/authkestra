@@ -2349,7 +2349,8 @@ mod tests {
             &raw_claims,
             &jsonwebtoken::EncodingKey::from_secret(
                 b"super_secret_key_that_is_long_enough_for_hmac",
-            ),
+            )
+            .expect("non-empty HMAC secret"),
         )
         .unwrap()
     }

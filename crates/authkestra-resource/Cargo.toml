@@ -16,7 +16,7 @@ readme = "README.md"
 [dependencies]
 authkestra-engine = { workspace = true, default-features = false }
 async-trait = "0.1"
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # TLS backend comes from authkestra-engine's `rustls-*` features (see below).
@@ -58,7 +58,7 @@ rsa = "0.9.6"
 rand = "0.8"
 # Test-only: signing genuine DPoP proofs for JwtStrategy's DPoP-binding
 # tests, mirroring authkestra-engine's own token::dpop test suite.
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 # `MemoryStore`, used only by this crate's own `#[cfg(test)]` DPoP replay
 # tests — not by any production code path here, so this feature belongs on
 # the dev-dependency, not the main one. A downstream deployment that wants

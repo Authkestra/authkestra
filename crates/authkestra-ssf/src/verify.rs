@@ -658,7 +658,7 @@ mod tests {
     fn verifier() -> SetVerifier {
         SetVerifier::builder("https://idp.example.com/")
             .algorithms([Algorithm::HS256])
-            .key(DecodingKey::from_secret(b"secret"))
+            .key(DecodingKey::from_secret(b"secret").expect("non-empty HMAC secret"))
             .build()
             .unwrap()
     }
@@ -668,14 +668,14 @@ mod tests {
         assert_eq!(
             SetVerifier::builder("   ")
                 .algorithms([Algorithm::HS256])
-                .key(DecodingKey::from_secret(b"s"))
+                .key(DecodingKey::from_secret(b"s").expect("non-empty HMAC secret"))
                 .build()
                 .unwrap_err(),
             SetVerifierError::MissingIssuer
         );
         assert_eq!(
             SetVerifier::builder("https://idp/")
-                .key(DecodingKey::from_secret(b"s"))
+                .key(DecodingKey::from_secret(b"s").expect("non-empty HMAC secret"))
                 .build()
                 .unwrap_err(),
             SetVerifierError::NoAlgorithms
@@ -707,7 +707,7 @@ mod tests {
             .audience("one")
             .audiences(["two", "three"])
             .algorithms([Algorithm::HS256])
-            .key(DecodingKey::from_secret(b"s"))
+            .key(DecodingKey::from_secret(b"s").expect("non-empty HMAC secret"))
             .build()
             .unwrap();
 
@@ -782,7 +782,7 @@ mod tests {
     fn freshness_honours_leeway_max_age_and_exp() {
         let verifier = SetVerifier::builder("https://idp.example.com/")
             .algorithms([Algorithm::HS256])
-            .key(DecodingKey::from_secret(b"secret"))
+            .key(DecodingKey::from_secret(b"secret").expect("non-empty HMAC secret"))
             .iat_leeway(Duration::from_secs(10))
             .max_age(Duration::from_secs(100))
             .build()

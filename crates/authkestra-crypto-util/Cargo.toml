@@ -10,7 +10,7 @@ keywords = ["ed25519", "aes-gcm", "signature", "jwk", "cryptography"]
 categories = ["cryptography"]
 
 [dependencies]
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 base64 = "0.22"
 thiserror = "2"
 tracing = "0.1"

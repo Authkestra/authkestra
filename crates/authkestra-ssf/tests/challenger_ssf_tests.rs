@@ -202,7 +202,7 @@ async fn test_challenger_push_receiver_end_to_end_verification_and_rejections() 
     let verifier = SetVerifier::builder(ISSUER)
         .audience(AUDIENCE)
         .algorithms([Algorithm::HS256])
-        .key(DecodingKey::from_secret(SECRET))
+        .key(DecodingKey::from_secret(SECRET).expect("non-empty HMAC secret"))
         .build()
         .expect("verifier build");
 
@@ -237,7 +237,12 @@ async fn test_challenger_push_receiver_end_to_end_verification_and_rejections() 
             }
         }
     });
-    let valid_token = encode(&header, &claims, &EncodingKey::from_secret(SECRET)).unwrap();
+    let valid_token = encode(
+        &header,
+        &claims,
+        &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
+    )
+    .unwrap();
 
     let resp_ok = receiver
         .receive(Some(SET_MEDIA_TYPE), valid_token.as_bytes())
@@ -271,7 +276,8 @@ async fn test_challenger_push_receiver_end_to_end_verification_and_rejections() 
     let bad_token = encode(
         &header,
         &claims,
-        &EncodingKey::from_secret(b"wrong-secret-key-wrong-secret-key-256"),
+        &EncodingKey::from_secret(b"wrong-secret-key-wrong-secret-key-256")
+            .expect("non-empty HMAC secret"),
     )
     .unwrap();
     let resp_bad_sig = receiver

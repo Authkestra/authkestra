@@ -251,7 +251,8 @@ impl<S, T> Engine<S, T> {
             validation.leeway = crate::token::DEFAULT_LEEWAY_SECS;
             let token_data = jsonwebtoken::decode::<crate::auth::state::MfaTokenClaims>(
                 &mfa_token,
-                &jsonwebtoken::DecodingKey::from_secret(&self.mfa_jwt_secret),
+                &jsonwebtoken::DecodingKey::from_secret(&self.mfa_jwt_secret)
+                    .expect("the 32-byte MFA secret is never empty"),
                 &validation,
             )
             .map_err(|e| {
@@ -497,7 +498,8 @@ impl<S, T> Engine<S, T> {
             let mfa_token = jsonwebtoken::encode(
                 &jsonwebtoken::Header::default(),
                 &claims,
-                &jsonwebtoken::EncodingKey::from_secret(&self.mfa_jwt_secret),
+                &jsonwebtoken::EncodingKey::from_secret(&self.mfa_jwt_secret)
+                    .expect("the 32-byte MFA secret is never empty"),
             )
             // Not covered by a test, and deliberately so: HS256 signing
             // with a fixed 32-byte secret has no reachable failure mode, so

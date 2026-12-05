@@ -25,7 +25,7 @@ pub const NOW: i64 = 1_700_000_000;
 
 /// The decoding key matching [`SECRET`].
 pub fn decoding_key() -> DecodingKey {
-    DecodingKey::from_secret(SECRET)
+    DecodingKey::from_secret(SECRET).expect("non-empty HMAC secret")
 }
 
 /// A minimal, valid claims set carrying one CAEP Session Revoked event.
@@ -57,7 +57,12 @@ pub fn sign_with(typ: Option<&str>, alg: Algorithm, kid: Option<&str>, claims: &
         kid: kid.map(str::to_string),
         ..Header::new(alg)
     };
-    encode(&header, claims, &EncodingKey::from_secret(SECRET)).expect("fixture SET must encode")
+    encode(
+        &header,
+        claims,
+        &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
+    )
+    .expect("fixture SET must encode")
 }
 
 /// Builds the unsecured JWT of RFC 8417 §2.4: `alg: none`, empty signature segment.

@@ -327,10 +327,14 @@ pub struct TokenManager {
 
 impl TokenManager {
     /// Creates a TokenManager for symmetric signing (HS256).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `secret` is empty: `jsonwebtoken` 12 rejects empty HMAC keys.
     pub fn new(secret: &[u8], issuer: Option<String>) -> Self {
         Self {
-            encoding_key: EncodingKey::from_secret(secret),
-            decoding_key: DecodingKey::from_secret(secret),
+            encoding_key: EncodingKey::from_secret(secret).expect("HMAC secret must not be empty"),
+            decoding_key: DecodingKey::from_secret(secret).expect("HMAC secret must not be empty"),
             issuer,
             kid: None,
             alg: Algorithm::HS256,
@@ -1757,7 +1761,7 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
         let token = jsonwebtoken::encode(
             &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
             &raw_claims,
-            &jsonwebtoken::EncodingKey::from_secret(b"secret"),
+            &jsonwebtoken::EncodingKey::from_secret(b"secret").expect("non-empty HMAC secret"),
         )
         .unwrap();
 
@@ -2069,7 +2073,7 @@ mod leeway_tests {
         encode(
             &Header::new(Algorithm::HS256),
             &claims,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
         )
         .expect("signing should succeed")
     }
@@ -2311,7 +2315,7 @@ mod leeway_tests {
         let token = encode(
             &Header::new(Algorithm::HS256),
             &claims,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
         )
         .expect("signing should succeed");
 
@@ -2340,7 +2344,7 @@ mod leeway_tests {
         let no_aud_token = encode(
             &Header::new(Algorithm::HS256),
             &no_aud_payload,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
         )
         .unwrap();
         assert!(manager.validate_token(&no_aud_token, Some("api")).is_err());
@@ -2355,7 +2359,7 @@ mod leeway_tests {
         let no_iss_token = encode(
             &Header::new(Algorithm::HS256),
             &no_iss_payload,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).expect("non-empty HMAC secret"),
         )
         .unwrap();
         assert!(manager.validate_token(&no_iss_token, Some("api")).is_err());

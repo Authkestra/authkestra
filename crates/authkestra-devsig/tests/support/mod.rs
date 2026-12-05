@@ -600,7 +600,8 @@ impl TestSetup {
             None,
         );
         let hmac_key =
-            EncodingKey::from_secret(b"a-symmetric-secret-this-scheme-must-never-accept");
+            EncodingKey::from_secret(b"a-symmetric-secret-this-scheme-must-never-accept")
+                .expect("non-empty HMAC secret");
         build_raw_compact_jws(&header, &claims, |msg| {
             crypto::sign(msg, &hmac_key, Algorithm::HS256).expect("sign test request with HS256")
         })
