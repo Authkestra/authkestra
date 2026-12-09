@@ -33,7 +33,7 @@ authkestra-crypto-util.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
-rsa = "0.9"
+rsa = "0.10"
 p256 = { version = "0.13", features = ["pem", "ecdsa"] }
 rand = "0.8"
 # `pkcs8` (plus `alloc`, which dalek 3 no longer implies from `pkcs8`), and only for tests: the conformance suite needs to mint a *real* Ed25519 device
