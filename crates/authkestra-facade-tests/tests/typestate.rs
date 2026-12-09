@@ -45,7 +45,10 @@ async fn test_typestate_session_flow() {
 #[test]
 fn test_typestate_token_flow() {
     let builder = Authkestra::builder();
-    let auth = builder.jwt_secret(b"secret").build();
+    let auth = builder
+        .jwt_secret(b"secret")
+        .expect("valid HMAC secret")
+        .build();
 
     // issue_token should be available
     let identity = Identity {
@@ -68,6 +71,7 @@ async fn test_typestate_full_flow() {
     let auth = Authkestra::builder()
         .session_store(Arc::new(MemoryStore::default()))
         .jwt_secret(b"secret")
+        .expect("valid HMAC secret")
         .build();
 
     let identity = Identity {

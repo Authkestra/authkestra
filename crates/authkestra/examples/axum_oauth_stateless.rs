@@ -68,6 +68,7 @@ async fn main() {
     let engine = Authkestra::builder()
         .provider(OAuth2Flow::new(github_provider))
         .jwt_secret(&token_secret)
+        .expect("valid HMAC secret")
         .build();
 
     let state = AppState { auth: engine };

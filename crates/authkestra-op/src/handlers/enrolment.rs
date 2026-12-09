@@ -556,6 +556,7 @@ mod tests {
 
     fn test_tokens() -> TokenManager {
         TokenManager::new(b"super_secret_key_that_is_long_enough_for_hmac", None)
+            .expect("valid HMAC secret")
     }
 
     // ---------------------------------------------------------------------

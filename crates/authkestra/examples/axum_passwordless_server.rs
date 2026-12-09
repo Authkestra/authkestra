@@ -1758,7 +1758,8 @@ pub fn build_app_with_delivery(
     let recovery_method = Arc::new(RecoveryCodeAuthMethod::new(credential_store.clone()));
 
     let token_secret = resolve_token_secret();
-    let token_manager = Arc::new(TokenManager::new(&token_secret, None));
+    let token_manager =
+        Arc::new(TokenManager::new(&token_secret, None).expect("valid HMAC secret"));
 
     let engine = Engine::builder()
         .session_store(session_store.clone())

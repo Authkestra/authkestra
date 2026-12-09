@@ -52,7 +52,9 @@ async fn main() {
     // The token manager's `iss` claim must equal `OpConfig::issuer` below, or
     // relying parties will reject every id_token this OP mints.
     let token_secret = resolve_token_secret();
-    let token_manager = Arc::new(TokenManager::new(&token_secret, Some(issuer.clone())));
+    let token_manager = Arc::new(
+        TokenManager::new(&token_secret, Some(issuer.clone())).expect("valid HMAC secret"),
+    );
 
     // Create a SQLite connection pool (in-memory for the example, but can be a file path).
     // Capped to a single connection: SQLite's `:memory:` URI gives every

@@ -129,7 +129,8 @@ mod user_token_audience_tests {
         use authkestra_engine::token::Audience;
         use std::collections::HashMap;
 
-        let tokens = TokenManager::new(b"token-exchange-test-secret", Some("issuer".into()));
+        let tokens = TokenManager::new(b"token-exchange-test-secret", Some("issuer".into()))
+            .expect("valid HMAC secret");
         let access_token = tokens
             .issue_access_token(
                 "issuer",
@@ -176,7 +177,8 @@ mod user_token_audience_tests {
         use authkestra_engine::auth::state::Identity;
         use std::collections::HashMap;
 
-        let tokens = TokenManager::new(b"dpop-binding-test-secret", Some("issuer".into()));
+        let tokens = TokenManager::new(b"dpop-binding-test-secret", Some("issuer".into()))
+            .expect("valid HMAC secret");
         let bound = tokens
             .issue_access_token(
                 "issuer",
@@ -2298,6 +2300,7 @@ mod tests {
             b"super_secret_key_that_is_long_enough_for_hmac",
             Some("https://auth.example.com".to_string()),
         )
+        .expect("valid HMAC secret")
     }
 
     fn test_identity() -> Identity {
@@ -2349,7 +2352,8 @@ mod tests {
             &raw_claims,
             &jsonwebtoken::EncodingKey::from_secret(
                 b"super_secret_key_that_is_long_enough_for_hmac",
-            ),
+            )
+            .expect("non-empty HMAC secret"),
         )
         .unwrap()
     }
@@ -3983,7 +3987,7 @@ mod tests {
             ),
         );
         // What `.jwt_secret(...)` builds: a token manager without an issuer.
-        let tokens = TokenManager::new(b"test-secret", None);
+        let tokens = TokenManager::new(b"test-secret", None).expect("valid HMAC secret");
         let response = default_handle_refresh_token(
             refresh_test_req("rt-no-issuer"),
             "client1".to_string(),

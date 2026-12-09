@@ -1862,7 +1862,7 @@ async fn rejects_hmac_token_verified_against_an_rsa_jwks_key() {
             exp: future_exp(),
             aud: None,
         },
-        &EncodingKey::from_secret(&public_bytes),
+        &EncodingKey::from_secret(&public_bytes).expect("non-empty HMAC secret"),
     )
     .expect("failed to forge token");
 

@@ -211,7 +211,8 @@ mod tests {
         let tokens = TokenManager::new(
             b"super_secret_key_that_is_long_enough_for_hmac",
             Some(config.issuer.clone()),
-        );
+        )
+        .expect("valid HMAC secret");
 
         clients
             .set(

@@ -362,7 +362,7 @@ mod tests {
     }
 
     fn test_tokens() -> TokenManager {
-        TokenManager::new(b"secret", Some("issuer".to_string()))
+        TokenManager::new(b"secret", Some("issuer".to_string())).expect("valid HMAC secret")
     }
 
     /// A store whose `check_and_record_dpop_jti` is the trait's

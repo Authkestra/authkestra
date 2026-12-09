@@ -18,7 +18,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let issuer = TokenManager::new(
         b"sd-jwt-example-secret",
         Some("https://issuer.example".to_string()),
-    );
+    )
+    .expect("valid HMAC secret");
 
     let mut clear_claims = HashMap::new();
     clear_claims.insert(

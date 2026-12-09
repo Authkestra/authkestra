@@ -304,7 +304,8 @@ mod tests {
         let token_manager = TokenManager::new(
             b"test_secret_key_needs_to_be_32_bytes_long_at_least",
             Some("dummy_issuer".to_string()),
-        );
+        )
+        .expect("valid HMAC secret");
 
         let engine = Engine::builder()
             .session_store(session_store)

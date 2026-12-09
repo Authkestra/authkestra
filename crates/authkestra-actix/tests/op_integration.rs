@@ -253,10 +253,13 @@ fn build_state(logged_in: bool) -> AppState {
             secure: false,
             ..Default::default()
         })
-        .token_manager(Arc::new(TokenManager::new(
-            b"a-test-signing-key-that-is-32-bytes!!",
-            Some("https://op.example.com".to_string()),
-        )))
+        .token_manager(Arc::new(
+            TokenManager::new(
+                b"a-test-signing-key-that-is-32-bytes!!",
+                Some("https://op.example.com".to_string()),
+            )
+            .expect("valid HMAC secret"),
+        ))
         .build();
 
     AppState {
@@ -625,10 +628,13 @@ async fn device_verify_accepts_valid_csrf_token_actix() {
     let engine = Engine::builder()
         .session_store(Arc::new(session_store) as Arc<dyn SessionStore>)
         .session_config(sess_cfg)
-        .token_manager(Arc::new(TokenManager::new(
-            b"a-test-signing-key-that-is-32-bytes!!",
-            Some("https://op.example.com".to_string()),
-        )))
+        .token_manager(Arc::new(
+            TokenManager::new(
+                b"a-test-signing-key-that-is-32-bytes!!",
+                Some("https://op.example.com".to_string()),
+            )
+            .expect("valid HMAC secret"),
+        ))
         .build();
 
     let state = AppState {
@@ -689,10 +695,13 @@ impl authkestra_op::attestation::AttestationStatusProvider for RevokedStatusProv
 
 #[actix_web::test]
 async fn reissue_with_revoked_principal_returns_403_device_revoked() {
-    let tokens = Arc::new(TokenManager::new(
-        b"a-test-signing-key-that-is-32-bytes!!",
-        Some("https://op.example.com".to_string()),
-    ));
+    let tokens = Arc::new(
+        TokenManager::new(
+            b"a-test-signing-key-that-is-32-bytes!!",
+            Some("https://op.example.com".to_string()),
+        )
+        .expect("valid HMAC secret"),
+    );
     let challenges: Arc<dyn authkestra_op::attestation::EnrolmentChallengeStore> =
         Arc::new(authkestra_engine::store::memory::MemoryStore::<
             authkestra_op::attestation::EnrolmentChallenge,
