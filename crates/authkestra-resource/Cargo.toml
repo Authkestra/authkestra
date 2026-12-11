@@ -54,7 +54,7 @@ rustls-no-provider = ["authkestra-engine/rustls-no-provider"]
 # way to assert it (#353).
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 wiremock = "0.6"
-rsa = "0.9.6"
+rsa = "0.10.0"
 rand = "0.8"
 # Test-only: signing genuine DPoP proofs for JwtStrategy's DPoP-binding
 # tests, mirroring authkestra-engine's own token::dpop test suite.

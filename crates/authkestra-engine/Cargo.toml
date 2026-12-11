@@ -50,7 +50,7 @@ tracing = "0.1"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 tokio = { version = "1.0", features = ["full"] }
 aes-gcm = "0.10.3"
-rsa = "0.9.6"
+rsa = "0.10.0"
 # Only used to derive the public key (for JWKS publishing) from an Ed25519
 # PKCS#8 private key PEM — jsonwebtoken's own EncodingKey/DecodingKey types
 # don't expose the raw key material needed for that. Already resolved in the
