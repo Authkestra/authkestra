@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0](https://github.com/Authkestra/authkestra/compare/authkestra-crypto-util-v0.15.3...authkestra-crypto-util-v0.16.0) - 2026-12-10
+
+### Added
+
+- [**breaking**] move to jsonwebtoken 12 and ed25519-dalek 3 (curve25519-dalek 5.1) ([#455](https://github.com/Authkestra/authkestra/pull/455))
+
 ## [0.13.2](https://github.com/Authkestra/authkestra/compare/authkestra-crypto-util-v0.13.1...authkestra-crypto-util-v0.13.2) - 2026-10-26
 
 ### Added
