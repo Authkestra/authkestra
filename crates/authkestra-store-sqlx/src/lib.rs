@@ -9,6 +9,15 @@
 //! is deliberately opinionated instead: highly normalized SQL tables with
 //! proper relational foreign keys, `ON DELETE CASCADE` constraints, and
 //! strictly defined columns (`client_id`, `scopes`, `expires_at`, ...).
+//!
+//! Enabling the optional `devsig` feature also provides [`SqlxReplayStore`],
+//! implementing `authkestra_devsig::ReplayStore` across PostgreSQL, SQLite,
+//! and MySQL.
+
+#[cfg(feature = "devsig")]
+pub mod replay;
+#[cfg(feature = "devsig")]
+pub use replay::SqlxReplayStore;
 
 use async_trait::async_trait;
 use authkestra_op::client::{ClientRegistration, ClientStore, TokenEndpointAuthMethod};

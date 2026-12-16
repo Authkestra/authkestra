@@ -93,7 +93,7 @@ check with `cargo tree -i aws-lc-rs -e features`.
 | [`authkestra-crypto-util`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-crypto-util) | Shared strict signature/key verification helpers used by the OP and devsig crates. |
 | [`authkestra-policy`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-policy)       | **Proof of concept** ([#21](https://github.com/Authkestra/authkestra/issues/21)): AWS Cedar authorization policies, not yet wired into any guard. |
 | [`authkestra-ssf`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-ssf)             | Shared Signals Framework: Security Event Token (RFC 8417) ingestion and CAEP events. |
-| [`authkestra-store-sqlx`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-store-sqlx) | `OpStore` backed by `sqlx` (PostgreSQL, MySQL, SQLite).                  |
+| [`authkestra-store-sqlx`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-store-sqlx) | `OpStore` (and optional `devsig` `ReplayStore`) backed by `sqlx` (PostgreSQL, MySQL, SQLite). |
 | [`authkestra-store-testsuite`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-store-testsuite) | Shared conformance suites a store implementation runs against, so a third-party backend can prove it honours the traits' atomicity contracts. |
 | [`authkestra-macros`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra-macros)       | Procedural macros for simplifying Authkestra integration.                 |
 
