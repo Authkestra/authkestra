@@ -59,10 +59,43 @@ fn now_epoch_millis() -> Result<i64, ReplayError> {
 #[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 fn compute_expires_at_ms(now_ms: i64, ttl: Duration) -> i64 {
     if ttl.is_zero() {
+        tracing::debug!(
+            behavior = "zero_ttl",
+            expires_at_ms = now_ms,
+            "normalized zero replay TTL"
+        );
         return now_ms;
     }
-    let ttl_ms = i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX).max(1);
-    now_ms.saturating_add(ttl_ms)
+    let raw_ms = ttl.as_millis();
+    let (ttl_ms, clamped) = match i64::try_from(raw_ms) {
+        Ok(0) => (1, true),
+        Ok(ms) => (ms, false),
+        Err(_) => (i64::MAX, true),
+    };
+    let expires_at_ms = now_ms.saturating_add(ttl_ms);
+    let saturated = expires_at_ms == i64::MAX && now_ms > i64::MAX - ttl_ms;
+    let behavior = if clamped || saturated {
+        "clamped"
+    } else {
+        "exact"
+    };
+    tracing::debug!(
+        behavior,
+        ttl_ms,
+        expires_at_ms,
+        clamped,
+        saturated,
+        "normalized replay TTL"
+    );
+    expires_at_ms
+}
+
+#[cfg(any(feature = "mysql", test))]
+fn jti_digest(jti: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(jti.as_bytes());
+    hasher.finalize().into()
 }
 
 #[cfg(feature = "postgres")]
@@ -250,7 +283,7 @@ impl SqlxReplayStore<sqlx::MySql> {
             .execute(
                 r#"
                 CREATE TABLE IF NOT EXISTS authkestra_devsig_replay (
-                    jti VARCHAR(255) PRIMARY KEY,
+                    jti BINARY(32) PRIMARY KEY,
                     expires_at BIGINT NOT NULL
                 );
                 "#,
@@ -322,9 +355,12 @@ impl ReplayStore for SqlxReplayStore<sqlx::MySql> {
     async fn put_if_absent(&self, jti: &str, ttl: Duration) -> Result<bool, ReplayError> {
         let now_ms = now_epoch_millis()?;
         let expires_at_ms = compute_expires_at_ms(now_ms, ttl);
+        // Hash `jti` into a fixed 32-byte digest so MySQL `BINARY(32)` preserves
+        // exact byte equality (case sensitivity) and supports arbitrary `jti` lengths.
+        let jti_key = jti_digest(jti);
 
         match sqlx::query("INSERT INTO authkestra_devsig_replay (jti, expires_at) VALUES (?, ?)")
-            .bind(jti)
+            .bind(&jti_key[..])
             .bind(expires_at_ms)
             .execute(&self.pool)
             .await
@@ -344,7 +380,7 @@ impl ReplayStore for SqlxReplayStore<sqlx::MySql> {
             }
         }
 
-        let claimed = if ttl.is_zero() {
+        let reclaimed = if ttl.is_zero() {
             // For a zero TTL, `expires_at_ms == now_ms`, so an UPDATE within the
             // same millisecond could leave `expires_at` unchanged and report
             // `rows_affected() == 0` under MySQL. Deleting the expired row avoids
@@ -352,7 +388,7 @@ impl ReplayStore for SqlxReplayStore<sqlx::MySql> {
             let deleted = sqlx::query(
                 "DELETE FROM authkestra_devsig_replay WHERE jti = ? AND expires_at <= ?",
             )
-            .bind(jti)
+            .bind(&jti_key[..])
             .bind(now_ms)
             .execute(&self.pool)
             .await
@@ -365,12 +401,12 @@ impl ReplayStore for SqlxReplayStore<sqlx::MySql> {
             })?;
             deleted.rows_affected() > 0
         } else {
-            let reclaimed = sqlx::query(
+            let updated = sqlx::query(
                 "UPDATE authkestra_devsig_replay SET expires_at = ? \
                  WHERE jti = ? AND expires_at <= ?",
             )
             .bind(expires_at_ms)
-            .bind(jti)
+            .bind(&jti_key[..])
             .bind(now_ms)
             .execute(&self.pool)
             .await
@@ -381,15 +417,42 @@ impl ReplayStore for SqlxReplayStore<sqlx::MySql> {
                 );
                 ReplayError::Unavailable(format!("db error: {e}"))
             })?;
-            reclaimed.rows_affected() > 0
+            updated.rows_affected() > 0
         };
 
-        if claimed {
+        if reclaimed {
             tracing::debug!(jti = %jti, "expired devsig replay marker reclaimed");
-        } else {
-            tracing::warn!(jti = %jti, "devsig replay detected; jti already claimed");
+            return Ok(true);
         }
-        Ok(claimed)
+
+        // Another process (such as `cleanup_expired`) may have deleted the expired
+        // row between our initial `INSERT` and the reclaim statement above. Retry
+        // the atomic insert once; a live marker still triggers `ER_DUP_ENTRY`.
+        match sqlx::query("INSERT INTO authkestra_devsig_replay (jti, expires_at) VALUES (?, ?)")
+            .bind(&jti_key[..])
+            .bind(expires_at_ms)
+            .execute(&self.pool)
+            .await
+        {
+            Ok(_) => {
+                tracing::debug!(
+                    jti = %jti,
+                    "devsig replay marker claimed on retry after concurrent cleanup"
+                );
+                Ok(true)
+            }
+            Err(e) if mysql_error_number(&e) == Some(1062) => {
+                tracing::warn!(jti = %jti, "devsig replay detected; jti already claimed");
+                Ok(false)
+            }
+            Err(e) => {
+                tracing::error!(
+                    error = %e,
+                    "SqlxReplayStore mysql retry insert failed; failing closed"
+                );
+                Err(ReplayError::Unavailable(format!("db error: {e}")))
+            }
+        }
     }
 }
 
@@ -604,6 +667,28 @@ mod sqlite_tests {
             .expect_err("unavailable replay store must fail closed");
         assert_eq!(unavailable, VerifyError::ReplayDetected);
     }
+
+    #[test]
+    fn test_jti_digest_is_fixed_length_and_case_sensitive() {
+        let long_jti = "x".repeat(512);
+        let d_long = jti_digest(&long_jti);
+        assert_eq!(d_long.len(), 32);
+        assert_ne!(jti_digest("ABC"), jti_digest("abc"));
+        assert_eq!(jti_digest("same-jti"), jti_digest("same-jti"));
+    }
+
+    #[test]
+    fn test_compute_expires_at_ms_normalizes_zero_sub_ms_and_overflow() {
+        assert_eq!(compute_expires_at_ms(1_000, Duration::ZERO), 1_000);
+        assert_eq!(
+            compute_expires_at_ms(1_000, Duration::from_micros(500)),
+            1_001
+        );
+        assert_eq!(
+            compute_expires_at_ms(1_000, Duration::from_secs(u64::MAX)),
+            i64::MAX
+        );
+    }
 }
 
 #[cfg(all(test, feature = "postgres"))]
@@ -734,6 +819,13 @@ mod mysql_tests {
         let ttl = Duration::from_secs(60);
         assert!(store.put_if_absent("my-jti-1", ttl).await.unwrap());
         assert!(!store.put_if_absent("my-jti-1", ttl).await.unwrap());
+
+        // Arbitrary length (>255 chars) and case sensitivity.
+        let long_jti = "m".repeat(300);
+        assert!(store.put_if_absent(&long_jti, ttl).await.unwrap());
+        assert!(!store.put_if_absent(&long_jti, ttl).await.unwrap());
+        assert!(store.put_if_absent("MyCaseJti", ttl).await.unwrap());
+        assert!(store.put_if_absent("mycasejti", ttl).await.unwrap());
 
         // Short TTL expiry and reclamation.
         assert!(store
