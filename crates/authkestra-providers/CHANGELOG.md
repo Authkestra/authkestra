@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1](https://github.com/Authkestra/authkestra/compare/authkestra-providers-v0.16.0...authkestra-providers-v0.16.1) - 2026-12-16
+
+### Added
+
+- *(store-sqlx)* add SqlxReplayStore for authkestra-devsig ([#460](https://github.com/Authkestra/authkestra/pull/460))
+
 ## [0.15.3](https://github.com/Authkestra/authkestra/compare/authkestra-providers-v0.15.2...authkestra-providers-v0.15.3) - 2026-11-15
 
 ### Other
