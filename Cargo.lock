@@ -862,10 +862,12 @@ name = "authkestra-store-sqlx"
 version = "0.16.0"
 dependencies = [
  "async-trait",
+ "authkestra-devsig",
  "authkestra-engine",
  "authkestra-op",
  "chrono",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "testcontainers",
  "testcontainers-modules",
