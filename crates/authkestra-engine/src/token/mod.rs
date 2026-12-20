@@ -363,15 +363,15 @@ impl TokenManager {
 
         use rsa::pkcs1::DecodeRsaPrivateKey;
         use rsa::pkcs8::DecodePrivateKey;
-        let rsa_key = rsa::RsaPrivateKey::from_pkcs8_pem(pem_str)
-            .or_else(|_| rsa::RsaPrivateKey::from_pkcs1_pem(pem_str))
+        let rsa_key = rsa::PrivateKey::from_pkcs8_pem(pem_str)
+            .or_else(|_| rsa::PrivateKey::from_pkcs1_pem(pem_str))
             .map_err(|e| AuthError::Token(format!("Failed to parse RSA key: {}", e)))?;
 
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         use rsa::traits::PublicKeyParts;
 
-        let n = URL_SAFE_NO_PAD.encode(rsa_key.n().to_bytes_be());
-        let e = URL_SAFE_NO_PAD.encode(rsa_key.e().to_bytes_be());
+        let n = URL_SAFE_NO_PAD.encode(rsa_key.n_bytes());
+        let e = URL_SAFE_NO_PAD.encode(rsa_key.e_bytes());
 
         let kid_val = kid.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
 
