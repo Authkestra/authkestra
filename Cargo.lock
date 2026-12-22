@@ -634,7 +634,7 @@ dependencies = [
  "rand_core 0.6.4",
  "redis",
  "reqwest",
- "rsa 0.9.10",
+ "rsa 0.10.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
