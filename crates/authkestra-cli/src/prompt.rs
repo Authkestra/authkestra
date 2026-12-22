@@ -1,0 +1,216 @@
+use crate::config::{AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend};
+use owo_colors::OwoColorize;
+use std::io::{self, BufRead, Write};
+
+fn use_color() -> bool {
+    std::env::var_os("NO_COLOR").is_none()
+}
+
+fn read_line<R: BufRead>(reader: &mut R) -> io::Result<String> {
+    let mut buf = String::new();
+    reader.read_line(&mut buf)?;
+    Ok(buf.trim().to_string())
+}
+
+fn prompt_single<R: BufRead, W: Write, T: Copy>(
+    reader: &mut R,
+    writer: &mut W,
+    label: &str,
+    options: &[(&str, T)],
+    default_idx: usize,
+) -> io::Result<T> {
+    if use_color() {
+        writeln!(writer, "\n{}", label.bold())?;
+    } else {
+        writeln!(writer, "\n{label}")?;
+    }
+    for (idx, (name, _)) in options.iter().enumerate() {
+        let marker = if idx == default_idx { " (default)" } else { "" };
+        writeln!(writer, "  {}) {}{}", idx + 1, name, marker)?;
+    }
+
+    loop {
+        write!(writer, "Select [{}]: ", default_idx + 1)?;
+        writer.flush()?;
+        let input = read_line(reader)?;
+        if input.is_empty() {
+            return Ok(options[default_idx].1);
+        }
+        if let Ok(num) = input.parse::<usize>() {
+            if num >= 1 && num <= options.len() {
+                return Ok(options[num - 1].1);
+            }
+        }
+        writeln!(
+            writer,
+            "Please enter a number between 1 and {}, or press Enter for default.",
+            options.len()
+        )?;
+    }
+}
+
+fn prompt_multi<R: BufRead, W: Write, T: Copy + PartialEq>(
+    reader: &mut R,
+    writer: &mut W,
+    label: &str,
+    options: &[(&str, T)],
+    defaults: &[usize],
+) -> io::Result<Vec<T>> {
+    if use_color() {
+        writeln!(writer, "\n{}", label.bold())?;
+    } else {
+        writeln!(writer, "\n{label}")?;
+    }
+    for (idx, (name, _)) in options.iter().enumerate() {
+        let marker = if defaults.contains(&idx) {
+            " (default)"
+        } else {
+            ""
+        };
+        writeln!(writer, "  {}) {}{}", idx + 1, name, marker)?;
+    }
+
+    let default_label = if defaults.is_empty() {
+        "none".to_string()
+    } else {
+        defaults
+            .iter()
+            .map(|i| (i + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+
+    loop {
+        write!(
+            writer,
+            "Select comma-separated numbers, 'none', or Enter [{default_label}]: "
+        )?;
+        writer.flush()?;
+        let input = read_line(reader)?;
+        if input.is_empty() {
+            return Ok(defaults.iter().map(|&i| options[i].1).collect());
+        }
+        if input.eq_ignore_ascii_case("none") {
+            return Ok(Vec::new());
+        }
+
+        let mut selected = Vec::new();
+        let mut valid = true;
+        for part in input.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match trimmed.parse::<usize>() {
+                Ok(num) if num >= 1 && num <= options.len() => {
+                    let val = options[num - 1].1;
+                    if !selected.contains(&val) {
+                        selected.push(val);
+                    }
+                }
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if valid {
+            return Ok(selected);
+        }
+        writeln!(
+            writer,
+            "Invalid selection. Use numbers 1-{} separated by commas, or 'none'.",
+            options.len()
+        )?;
+    }
+}
+
+pub fn prompt_config<R: BufRead, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+) -> io::Result<ProjectConfig> {
+    if use_color() {
+        writeln!(writer, "{}", "Authkestra project configurator".bold())?;
+    } else {
+        writeln!(writer, "Authkestra project configurator")?;
+    }
+
+    let framework = prompt_single(
+        reader,
+        writer,
+        "HTTP framework",
+        &[
+            ("Axum", Framework::Axum),
+            ("Actix-web", Framework::Actix),
+            ("Engine only (no HTTP adapter)", Framework::None),
+        ],
+        0,
+    )?;
+
+    let mode = prompt_single(
+        reader,
+        writer,
+        "Authentication mode",
+        &[
+            ("Sessions (cookie-backed)", AuthMode::Sessions),
+            ("Stateless (JWT bearer tokens)", AuthMode::Stateless),
+            ("Both (sessions + tokens)", AuthMode::Both),
+        ],
+        0,
+    )?;
+
+    let store = prompt_single(
+        reader,
+        writer,
+        "Storage backend",
+        &[
+            ("Memory (local development)", StoreBackend::Memory),
+            ("Redis", StoreBackend::Redis),
+            ("PostgreSQL (sqlx)", StoreBackend::Postgres),
+            ("SQLite (sqlx)", StoreBackend::Sqlite),
+            ("MySQL (sqlx)", StoreBackend::Mysql),
+        ],
+        0,
+    )?;
+
+    let auth_methods = prompt_multi(
+        reader,
+        writer,
+        "Auth methods & providers",
+        &[
+            ("GitHub OAuth2", AuthMethod::Github),
+            ("Google OAuth2", AuthMethod::Google),
+            ("Discord OAuth2", AuthMethod::Discord),
+            ("OIDC discovery client", AuthMethod::Oidc),
+            ("Passkeys (WebAuthn)", AuthMethod::Webauthn),
+            ("TOTP authenticator apps", AuthMethod::Totp),
+            ("Magic links", AuthMethod::MagicLink),
+            ("Email/SMS OTP codes", AuthMethod::Otp),
+            ("Recovery codes", AuthMethod::RecoveryCodes),
+        ],
+        &[0],
+    )?;
+
+    let capabilities = prompt_multi(
+        reader,
+        writer,
+        "Capabilities",
+        &[
+            ("MCP tool guard (authkestra-mcp)", Capability::Mcp),
+            ("Cedar policy engine (authkestra-policy)", Capability::Policy),
+            ("OpenID Provider (authkestra-op)", Capability::Op),
+            ("SSF / CAEP receiver (authkestra-ssf)", Capability::Ssf),
+            ("Device signatures (authkestra-devsig)", Capability::Devsig),
+            ("Bot protection (captcha)", Capability::Captcha),
+        ],
+        &[],
+    )?;
+
+    Ok(ProjectConfig {
+        framework,
+        mode,
+        store,
+        auth_methods,
+        capabilities,
+    })
+}
