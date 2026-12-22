@@ -4,6 +4,10 @@ use authkestra_cli::config::{
 };
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_auth_rs, render_cargo_toml, render_init_files, render_new_files};
+use authkestra_cli::tui::{
+    detect_crate_name, format_collapsed_line, print_intro, print_outro_init, truncate_to_width,
+    viewport_window,
+};
 use authkestra_cli::write_files;
 use std::io::Cursor;
 use std::path::Path;
@@ -203,4 +207,46 @@ fn cli_binary_add_outputs_features_env_and_snippet() {
     assert!(stdout.contains("cargo add authkestra --features axum,webauthn,mcp,memory"));
     assert!(stdout.contains("WEBAUTHN_RP_ID=localhost"));
     assert!(stdout.contains("mcp_axum_router"));
+}
+
+#[test]
+fn tui_helpers_truncate_format_and_window_cleanly() {
+    assert_eq!(truncate_to_width("hello", 10), "hello");
+    assert_eq!(truncate_to_width("hello world", 8), "hello...");
+    assert_eq!(truncate_to_width("abc", 2), "..");
+    assert_eq!(format_collapsed_line("Store", "PostgreSQL (sqlx)"), "◇  Store · PostgreSQL (sqlx)");
+
+    assert_eq!(viewport_window(5, 2, 8), (0, 5));
+    assert_eq!(viewport_window(19, 0, 8), (0, 8));
+    assert_eq!(viewport_window(19, 10, 8), (6, 14));
+    assert_eq!(viewport_window(19, 18, 8), (11, 19));
+}
+
+#[test]
+fn tui_detect_crate_name_and_rail_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(detect_crate_name(tmp.path()), None);
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"acme-api\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"not-me\"\n",
+    )
+    .unwrap();
+    assert_eq!(detect_crate_name(tmp.path()), Some("acme-api".to_string()));
+
+    std::env::set_var("NO_COLOR", "1");
+    let mut buf = Vec::new();
+    print_intro(&mut buf, "Detected existing Cargo.toml (acme-api)").unwrap();
+    print_outro_init(
+        &mut buf,
+        &[tmp.path().join("src/auth.rs")],
+        "cargo add authkestra --features axum,memory",
+        true,
+    )
+    .unwrap();
+    std::env::remove_var("NO_COLOR");
+    let rendered = String::from_utf8(buf).unwrap();
+    assert!(rendered.contains("authkestra v0.16"));
+    assert!(rendered.contains("Detected existing Cargo.toml (acme-api)"));
+    assert!(rendered.contains("Dry run"));
+    assert!(rendered.contains("cargo add authkestra --features axum,memory"));
 }

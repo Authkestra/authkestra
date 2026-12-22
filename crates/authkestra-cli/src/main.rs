@@ -4,6 +4,10 @@ use authkestra_cli::config::{
 };
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_init_files, render_new_files};
+use authkestra_cli::tui::{
+    detect_crate_name, print_outro_add, print_outro_init, print_outro_new, prompt_add_tui,
+    prompt_config_tui,
+};
 use authkestra_cli::write_files;
 use clap::{Args, Parser, Subcommand};
 use std::io::{self, IsTerminal};
@@ -48,30 +52,36 @@ impl ConfigArgs {
             || !self.cap.is_empty()
     }
 
-    fn resolve(self, yes: bool) -> io::Result<ProjectConfig> {
+    fn resolve(self, yes: bool, subtitle: &str) -> io::Result<(ProjectConfig, bool)> {
         if !self.has_any_flag() && !yes && io::stdin().is_terminal() {
+            if io::stdout().is_terminal() {
+                return Ok((prompt_config_tui(subtitle)?, true));
+            }
             let stdin = io::stdin();
             let mut reader = stdin.lock();
             let mut stdout = io::stdout();
-            return prompt_config(&mut reader, &mut stdout);
+            return Ok((prompt_config(&mut reader, &mut stdout)?, false));
         }
 
         let defaults = ProjectConfig::default();
-        Ok(ProjectConfig {
-            framework: self.framework.unwrap_or(defaults.framework),
-            mode: self.mode.unwrap_or(defaults.mode),
-            store: self.store.unwrap_or(defaults.store),
-            auth_methods: if self.auth.is_empty() {
-                if self.has_any_flag() {
-                    Vec::new()
+        Ok((
+            ProjectConfig {
+                framework: self.framework.unwrap_or(defaults.framework),
+                mode: self.mode.unwrap_or(defaults.mode),
+                store: self.store.unwrap_or(defaults.store),
+                auth_methods: if self.auth.is_empty() {
+                    if self.has_any_flag() {
+                        Vec::new()
+                    } else {
+                        defaults.auth_methods
+                    }
                 } else {
-                    defaults.auth_methods
-                }
-            } else {
-                self.auth
+                    self.auth
+                },
+                capabilities: self.cap,
             },
-            capabilities: self.cap,
-        })
+            false,
+        ))
     }
 }
 
@@ -159,8 +169,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     match cli.command {
         Commands::Features { config, yes } => {
-            let cfg = config.resolve(yes)?;
-            println!("{}", cfg.cargo_add_command());
+            let (cfg, used_tui) = config.resolve(yes, "Feature flag configurator")?;
+            if used_tui {
+                let mut stdout = io::stdout();
+                print_outro_init(&mut stdout, &[], &cfg.cargo_add_command(), false)?;
+            } else {
+                println!("{}", cfg.cargo_add_command());
+            }
         }
         Commands::Add {
             items,
@@ -169,28 +184,40 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             yes,
         } => {
             let detected = framework.unwrap_or_else(|| detect_framework(&dir));
-            let (selected_items, selected_fw) = if items.is_empty() {
+            let (selected_items, selected_fw, used_tui) = if items.is_empty() {
                 if !yes && io::stdin().is_terminal() {
-                    let stdin = io::stdin();
-                    let mut reader = stdin.lock();
-                    let mut stdout = io::stdout();
-                    prompt_add(&mut reader, &mut stdout, detected)?
+                    if io::stdout().is_terminal() {
+                        let subtitle = format!("Detected HTTP adapter: {detected}");
+                        let (chosen, fw) = prompt_add_tui(detected, &subtitle)?;
+                        (chosen, fw, true)
+                    } else {
+                        let stdin = io::stdin();
+                        let mut reader = stdin.lock();
+                        let mut stdout = io::stdout();
+                        let (chosen, fw) = prompt_add(&mut reader, &mut stdout, detected)?;
+                        (chosen, fw, false)
+                    }
                 } else {
-                    (vec![AddTarget::Mcp], detected)
+                    (vec![AddTarget::Mcp], detected, false)
                 }
             } else {
-                (items, detected)
+                (items, detected, false)
             };
 
             let plan = build_add_plan(&selected_items, selected_fw);
-            println!("Dependencies:\n  {}", plan.cargo_add.replace('\n', "\n  "));
-            if !plan.env_vars.is_empty() {
-                println!("\nEnvironment variables (.env):");
-                for (k, v) in &plan.env_vars {
-                    println!("  {k}={v}");
+            if used_tui {
+                let mut stdout = io::stdout();
+                print_outro_add(&mut stdout, &plan)?;
+            } else {
+                println!("Dependencies:\n  {}", plan.cargo_add.replace('\n', "\n  "));
+                if !plan.env_vars.is_empty() {
+                    println!("\nEnvironment variables (.env):");
+                    for (k, v) in &plan.env_vars {
+                        println!("  {k}={v}");
+                    }
                 }
+                println!("\n{}", plan.snippet);
             }
-            println!("\n{}", plan.snippet);
         }
         Commands::Init {
             config,
@@ -199,19 +226,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             force,
             yes,
         } => {
-            let cfg = config.resolve(yes)?;
+            let subtitle = match detect_crate_name(&dir) {
+                Some(name) => format!("Detected existing Cargo.toml ({name})"),
+                None => format!("Target directory: {}", dir.display()),
+            };
+            let (cfg, used_tui) = config.resolve(yes, &subtitle)?;
             let files = render_init_files(&cfg);
             let report = write_files(&dir, &files, dry_run, force)?;
 
-            if dry_run {
-                println!("Dry run — would write:");
+            if used_tui {
+                let mut stdout = io::stdout();
+                print_outro_init(&mut stdout, &report.written, &cfg.cargo_add_command(), dry_run)?;
             } else {
-                println!("Initialized Authkestra in {}:", dir.display());
+                if dry_run {
+                    println!("Dry run — would write:");
+                } else {
+                    println!("Initialized Authkestra in {}:", dir.display());
+                }
+                for path in report.written {
+                    println!("  {}", path.display());
+                }
+                println!("\nNext, run:\n  {}", cfg.cargo_add_command().replace('\n', "\n  "));
             }
-            for path in report.written {
-                println!("  {}", path.display());
-            }
-            println!("\nNext, run:\n  {}", cfg.cargo_add_command().replace('\n', "\n  "));
         }
         Commands::New {
             name,
@@ -221,24 +257,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             yes,
             authkestra_path,
         } => {
-            let cfg = config.resolve(yes)?;
             let dir = PathBuf::from(&name);
             let pkg_name = dir
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(&name);
+            let subtitle = format!("Scaffolding new crate ({pkg_name})");
+            let (cfg, used_tui) = config.resolve(yes, &subtitle)?;
             let files = render_new_files(pkg_name, &cfg, authkestra_path.as_deref());
             let report = write_files(&dir, &files, dry_run, force)?;
 
-            if dry_run {
-                println!("Dry run — would create:");
+            if used_tui {
+                let mut stdout = io::stdout();
+                print_outro_new(&mut stdout, &name, &report.written, dry_run)?;
             } else {
-                println!("Created project {name}:");
+                if dry_run {
+                    println!("Dry run — would create:");
+                } else {
+                    println!("Created project {name}:");
+                }
+                for path in report.written {
+                    println!("  {}", path.display());
+                }
+                println!("\nNext steps:\n  cd {name}\n  cp .env.example .env\n  cargo run");
             }
-            for path in report.written {
-                println!("  {}", path.display());
-            }
-            println!("\nNext steps:\n  cd {name}\n  cp .env.example .env\n  cargo run");
         }
     }
 
@@ -249,6 +291,11 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
+            if let Some(io_err) = err.downcast_ref::<io::Error>() {
+                if io_err.kind() == io::ErrorKind::Interrupted {
+                    return ExitCode::from(130);
+                }
+            }
             eprintln!("error: {err}");
             ExitCode::FAILURE
         }

@@ -2,6 +2,7 @@ pub mod add;
 pub mod config;
 pub mod prompt;
 pub mod templates;
+pub mod tui;
 
 use crate::templates::GeneratedFile;
 use std::fs;
