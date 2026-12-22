@@ -1,3 +1,4 @@
+use crate::add::AddTarget;
 use crate::config::{AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend};
 use owo_colors::OwoColorize;
 use std::io::{self, BufRead, Write};
@@ -12,18 +13,25 @@ fn read_line<R: BufRead>(reader: &mut R) -> io::Result<String> {
     Ok(buf.trim().to_string())
 }
 
+fn print_step<W: Write>(writer: &mut W, step: usize, total: usize, label: &str) -> io::Result<()> {
+    let header = format!("[{step}/{total}] {label}");
+    if use_color() {
+        writeln!(writer, "\n{}", header.bold())
+    } else {
+        writeln!(writer, "\n{header}")
+    }
+}
+
 fn prompt_single<R: BufRead, W: Write, T: Copy>(
     reader: &mut R,
     writer: &mut W,
+    step: usize,
+    total: usize,
     label: &str,
     options: &[(&str, T)],
     default_idx: usize,
 ) -> io::Result<T> {
-    if use_color() {
-        writeln!(writer, "\n{}", label.bold())?;
-    } else {
-        writeln!(writer, "\n{label}")?;
-    }
+    print_step(writer, step, total, label)?;
     for (idx, (name, _)) in options.iter().enumerate() {
         let marker = if idx == default_idx { " (default)" } else { "" };
         writeln!(writer, "  {}) {}{}", idx + 1, name, marker)?;
@@ -52,15 +60,13 @@ fn prompt_single<R: BufRead, W: Write, T: Copy>(
 fn prompt_multi<R: BufRead, W: Write, T: Copy + PartialEq>(
     reader: &mut R,
     writer: &mut W,
+    step: usize,
+    total: usize,
     label: &str,
     options: &[(&str, T)],
     defaults: &[usize],
 ) -> io::Result<Vec<T>> {
-    if use_color() {
-        writeln!(writer, "\n{}", label.bold())?;
-    } else {
-        writeln!(writer, "\n{label}")?;
-    }
+    print_step(writer, step, total, label)?;
     for (idx, (name, _)) in options.iter().enumerate() {
         let marker = if defaults.contains(&idx) {
             " (default)"
@@ -138,6 +144,8 @@ pub fn prompt_config<R: BufRead, W: Write>(
     let framework = prompt_single(
         reader,
         writer,
+        1,
+        5,
         "HTTP framework",
         &[
             ("Axum", Framework::Axum),
@@ -150,7 +158,9 @@ pub fn prompt_config<R: BufRead, W: Write>(
     let mode = prompt_single(
         reader,
         writer,
-        "Authentication mode",
+        2,
+        5,
+        "Auth mode",
         &[
             ("Sessions (cookie-backed)", AuthMode::Sessions),
             ("Stateless (JWT bearer tokens)", AuthMode::Stateless),
@@ -162,6 +172,8 @@ pub fn prompt_config<R: BufRead, W: Write>(
     let store = prompt_single(
         reader,
         writer,
+        3,
+        5,
         "Storage backend",
         &[
             ("Memory (local development)", StoreBackend::Memory),
@@ -176,6 +188,8 @@ pub fn prompt_config<R: BufRead, W: Write>(
     let auth_methods = prompt_multi(
         reader,
         writer,
+        4,
+        5,
         "Auth methods & providers",
         &[
             ("GitHub OAuth2", AuthMethod::Github),
@@ -194,6 +208,8 @@ pub fn prompt_config<R: BufRead, W: Write>(
     let capabilities = prompt_multi(
         reader,
         writer,
+        5,
+        5,
         "Capabilities",
         &[
             ("MCP tool guard (authkestra-mcp)", Capability::Mcp),
@@ -206,6 +222,32 @@ pub fn prompt_config<R: BufRead, W: Write>(
         &[],
     )?;
 
+    let auth_summary = if auth_methods.is_empty() {
+        "none".to_string()
+    } else {
+        auth_methods
+            .iter()
+            .map(|m| m.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let cap_summary = if capabilities.is_empty() {
+        "none".to_string()
+    } else {
+        capabilities
+            .iter()
+            .map(|c| c.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    writeln!(writer)?;
+    writeln!(writer, "✔ Framework    {framework}")?;
+    writeln!(writer, "✔ Mode         {mode}")?;
+    writeln!(writer, "✔ Store        {store}")?;
+    writeln!(writer, "✔ Auth         {auth_summary}")?;
+    writeln!(writer, "✔ Capabilities {cap_summary}")?;
+
     Ok(ProjectConfig {
         framework,
         mode,
@@ -213,4 +255,103 @@ pub fn prompt_config<R: BufRead, W: Write>(
         auth_methods,
         capabilities,
     })
+}
+
+pub fn prompt_add<R: BufRead, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    default_framework: Framework,
+) -> io::Result<(Vec<AddTarget>, Framework)> {
+    const OPTIONS: &[AddTarget] = &[
+        AddTarget::Webauthn,
+        AddTarget::Mcp,
+        AddTarget::Policy,
+        AddTarget::Totp,
+        AddTarget::Github,
+        AddTarget::Google,
+        AddTarget::Discord,
+        AddTarget::Oidc,
+        AddTarget::MagicLink,
+        AddTarget::Otp,
+        AddTarget::RecoveryCodes,
+        AddTarget::Op,
+        AddTarget::Ssf,
+        AddTarget::Devsig,
+        AddTarget::Captcha,
+        AddTarget::Redis,
+        AddTarget::Postgres,
+        AddTarget::Sqlite,
+        AddTarget::Mysql,
+    ];
+
+    print_step(writer, 1, 2, "What do you want to add?")?;
+    for (idx, target) in OPTIONS.iter().enumerate() {
+        writeln!(writer, "  {:>2}) {} ({})", idx + 1, target.label(), target.as_str())?;
+    }
+
+    let items = loop {
+        write!(writer, "Select comma-separated numbers or names [1]: ")?;
+        writer.flush()?;
+        let input = read_line(reader)?;
+        if input.is_empty() {
+            break vec![OPTIONS[0]];
+        }
+        let mut selected = Vec::new();
+        let mut valid = true;
+        for part in input.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let parsed = if let Ok(num) = trimmed.parse::<usize>() {
+                if num >= 1 && num <= OPTIONS.len() {
+                    Some(OPTIONS[num - 1])
+                } else {
+                    None
+                }
+            } else {
+                AddTarget::from_name(trimmed)
+            };
+            match parsed {
+                Some(val) => {
+                    if !selected.contains(&val) {
+                        selected.push(val);
+                    }
+                }
+                None => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if valid && !selected.is_empty() {
+            break selected;
+        }
+        writeln!(
+            writer,
+            "Invalid selection. Enter numbers 1-{} or feature names (e.g. webauthn,mcp).",
+            OPTIONS.len()
+        )?;
+    };
+
+    let fw_default = match default_framework {
+        Framework::Axum => 0,
+        Framework::Actix => 1,
+        Framework::None => 2,
+    };
+    let framework = prompt_single(
+        reader,
+        writer,
+        2,
+        2,
+        "Confirm HTTP adapter",
+        &[
+            ("Axum", Framework::Axum),
+            ("Actix-web", Framework::Actix),
+            ("Engine only (no HTTP adapter)", Framework::None),
+        ],
+        fw_default,
+    )?;
+
+    Ok((items, framework))
 }

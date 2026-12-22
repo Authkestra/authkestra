@@ -1,7 +1,8 @@
+use authkestra_cli::add::AddTarget;
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
-use authkestra_cli::prompt::prompt_config;
+use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_auth_rs, render_cargo_toml, render_init_files, render_new_files};
 use authkestra_cli::write_files;
 use std::io::Cursor;
@@ -162,4 +163,44 @@ fn cli_binary_features_and_init_dry_run() {
     let init_stdout = String::from_utf8(init_out.stdout).unwrap();
     assert!(init_stdout.contains("Dry run"));
     assert!(!tmp.path().join("src/auth.rs").exists());
+}
+
+#[test]
+fn prompt_add_supports_numbers_names_and_recaps() {
+    let input = "webauthn,2\n2\n";
+    let mut reader = Cursor::new(input);
+    let mut out = Vec::new();
+    let (items, fw) = prompt_add(&mut reader, &mut out, Framework::Axum).expect("prompt_add");
+    assert_eq!(items, vec![AddTarget::Webauthn, AddTarget::Mcp]);
+    assert_eq!(fw, Framework::Actix);
+    let printed = String::from_utf8(out).unwrap();
+    assert!(printed.contains("[1/2]"));
+    assert!(printed.contains("[2/2]"));
+}
+
+#[test]
+fn prompt_config_prints_numbered_steps_and_summary() {
+    let input = "\n\n\n\n\n";
+    let mut reader = Cursor::new(input);
+    let mut out = Vec::new();
+    let _ = prompt_config(&mut reader, &mut out).expect("prompt_config");
+    let printed = String::from_utf8(out).unwrap();
+    assert!(printed.contains("[1/5] HTTP framework"));
+    assert!(printed.contains("[5/5] Capabilities"));
+    assert!(printed.contains("✔ Framework"));
+    assert!(printed.contains("✔ Capabilities"));
+}
+
+#[test]
+fn cli_binary_add_outputs_features_env_and_snippet() {
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let out = Command::new(bin)
+        .args(["add", "webauthn", "mcp", "--framework", "axum"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("cargo add authkestra --features axum,webauthn,mcp,memory"));
+    assert!(stdout.contains("WEBAUTHN_RP_ID=localhost"));
+    assert!(stdout.contains("mcp_axum_router"));
 }

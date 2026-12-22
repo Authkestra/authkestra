@@ -1,7 +1,8 @@
+use authkestra_cli::add::{build_add_plan, detect_framework, AddTarget};
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
-use authkestra_cli::prompt::prompt_config;
+use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_init_files, render_new_files};
 use authkestra_cli::write_files;
 use clap::{Args, Parser, Subcommand};
@@ -123,6 +124,25 @@ enum Commands {
         authkestra_path: Option<PathBuf>,
     },
 
+    /// Add auth methods, stores, or capabilities to an existing Authkestra project
+    Add {
+        /// Feature(s) to add (omit for interactive selection)
+        #[arg(value_enum)]
+        items: Vec<AddTarget>,
+
+        /// HTTP framework adapter (auto-detected from Cargo.toml when omitted)
+        #[arg(long, value_enum)]
+        framework: Option<Framework>,
+
+        /// Project directory (defaults to current directory)
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+
+        /// Skip interactive prompts and use defaults
+        #[arg(short, long)]
+        yes: bool,
+    },
+
     /// Print the exact `cargo add authkestra --features ...` command
     Features {
         #[command(flatten)]
@@ -141,6 +161,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Features { config, yes } => {
             let cfg = config.resolve(yes)?;
             println!("{}", cfg.cargo_add_command());
+        }
+        Commands::Add {
+            items,
+            framework,
+            dir,
+            yes,
+        } => {
+            let detected = framework.unwrap_or_else(|| detect_framework(&dir));
+            let (selected_items, selected_fw) = if items.is_empty() {
+                if !yes && io::stdin().is_terminal() {
+                    let stdin = io::stdin();
+                    let mut reader = stdin.lock();
+                    let mut stdout = io::stdout();
+                    prompt_add(&mut reader, &mut stdout, detected)?
+                } else {
+                    (vec![AddTarget::Mcp], detected)
+                }
+            } else {
+                (items, detected)
+            };
+
+            let plan = build_add_plan(&selected_items, selected_fw);
+            println!("Dependencies:\n  {}", plan.cargo_add.replace('\n', "\n  "));
+            if !plan.env_vars.is_empty() {
+                println!("\nEnvironment variables (.env):");
+                for (k, v) in &plan.env_vars {
+                    println!("  {k}={v}");
+                }
+            }
+            println!("\n{}", plan.snippet);
         }
         Commands::Init {
             config,
