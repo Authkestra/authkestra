@@ -2,11 +2,12 @@ use authkestra_cli::add::{build_add_plan, detect_framework, AddTarget};
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
+use authkestra_cli::probe::{render_gitignore, run_git_init, sanitize_crate_name, ProjectProbe};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_init_files, render_new_files};
 use authkestra_cli::tui::{
-    detect_crate_name, print_outro_add, print_outro_init, print_outro_new, prompt_add_tui,
-    prompt_config_tui,
+    print_outro_add, print_outro_wizard, prompt_add_tui, prompt_wizard_tui, GitNote, WizardOptions,
+    WizardResult,
 };
 use authkestra_cli::write_files;
 use clap::{Args, Parser, Subcommand};
@@ -52,33 +53,49 @@ impl ConfigArgs {
             || !self.cap.is_empty()
     }
 
-    fn resolve(self, yes: bool, subtitle: &str) -> io::Result<(ProjectConfig, bool)> {
+    fn resolve(
+        self,
+        yes: bool,
+        subtitle: &str,
+        opts: WizardOptions,
+    ) -> io::Result<(WizardResult, bool)> {
         if !self.has_any_flag() && !yes && io::stdin().is_terminal() {
             if io::stdout().is_terminal() {
-                return Ok((prompt_config_tui(subtitle)?, true));
+                return Ok((prompt_wizard_tui(subtitle, opts)?, true));
             }
             let stdin = io::stdin();
             let mut reader = stdin.lock();
             let mut stdout = io::stdout();
-            return Ok((prompt_config(&mut reader, &mut stdout)?, false));
+            return Ok((
+                WizardResult {
+                    config: prompt_config(&mut reader, &mut stdout)?,
+                    init_cargo: false,
+                    init_git: false,
+                },
+                false,
+            ));
         }
 
         let defaults = ProjectConfig::default();
         Ok((
-            ProjectConfig {
-                framework: self.framework.unwrap_or(defaults.framework),
-                mode: self.mode.unwrap_or(defaults.mode),
-                store: self.store.unwrap_or(defaults.store),
-                auth_methods: if self.auth.is_empty() {
-                    if self.has_any_flag() {
-                        Vec::new()
+            WizardResult {
+                config: ProjectConfig {
+                    framework: self.framework.unwrap_or(defaults.framework),
+                    mode: self.mode.unwrap_or(defaults.mode),
+                    store: self.store.unwrap_or(defaults.store),
+                    auth_methods: if self.auth.is_empty() {
+                        if self.has_any_flag() {
+                            Vec::new()
+                        } else {
+                            defaults.auth_methods
+                        }
                     } else {
-                        defaults.auth_methods
-                    }
-                } else {
-                    self.auth
+                        self.auth
+                    },
+                    capabilities: self.cap,
                 },
-                capabilities: self.cap,
+                init_cargo: false,
+                init_git: false,
             },
             false,
         ))
@@ -107,6 +124,26 @@ enum Commands {
         /// Skip interactive prompts and use defaults for omitted flags
         #[arg(short, long)]
         yes: bool,
+
+        /// Scaffold a full Cargo crate (Cargo.toml, src/main.rs, src/auth.rs) when Cargo.toml is missing
+        #[arg(long)]
+        cargo_init: bool,
+
+        /// Skip Cargo crate scaffolding prompt even if Cargo.toml is missing
+        #[arg(long)]
+        no_cargo_init: bool,
+
+        /// Initialize a Git repository and add .gitignore when not inside a Git repo
+        #[arg(long)]
+        git: bool,
+
+        /// Skip Git initialization prompt and do not run git init
+        #[arg(long)]
+        no_git: bool,
+
+        /// Use a local path for the `authkestra` facade crate when scaffolding Cargo.toml
+        #[arg(long)]
+        authkestra_path: Option<PathBuf>,
     },
 
     /// Scaffold a new runnable Authkestra project
@@ -128,6 +165,14 @@ enum Commands {
         /// Skip interactive prompts and use defaults for omitted flags
         #[arg(short, long)]
         yes: bool,
+
+        /// Initialize a Git repository and add .gitignore when not inside a Git repo
+        #[arg(long)]
+        git: bool,
+
+        /// Skip Git initialization prompt and do not run git init
+        #[arg(long)]
+        no_git: bool,
 
         /// Use a local path for the `authkestra` facade crate in Cargo.toml
         #[arg(long)]
@@ -169,10 +214,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     match cli.command {
         Commands::Features { config, yes } => {
-            let (cfg, used_tui) = config.resolve(yes, "Feature flag configurator")?;
+            let (res, used_tui) =
+                config.resolve(yes, "Feature flag configurator", WizardOptions::default())?;
+            let cfg = res.config;
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_init(&mut stdout, &[], &cfg.cargo_add_command(), false)?;
+                print_outro_wizard(&mut stdout, &[], None, &cfg.cargo_add_command(), false)?;
             } else {
                 println!("{}", cfg.cargo_add_command());
             }
@@ -225,18 +272,66 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             dry_run,
             force,
             yes,
+            cargo_init,
+            no_cargo_init,
+            git,
+            no_git,
+            authkestra_path,
         } => {
-            let subtitle = match detect_crate_name(&dir) {
-                Some(name) => format!("Detected existing Cargo.toml ({name})"),
-                None => format!("Target directory: {}", dir.display()),
+            let probe = ProjectProbe::inspect(&dir);
+            let subtitle = probe.summary_line(false, None);
+            let ask_cargo_init = !probe.has_cargo_toml && !cargo_init && !no_cargo_init;
+            let ask_git_init = !probe.has_git_repo && !git && !no_git;
+
+            let (res, used_tui) = config.resolve(
+                yes,
+                &subtitle,
+                WizardOptions {
+                    ask_cargo_init,
+                    ask_git_init,
+                },
+            )?;
+            let cfg = res.config;
+            let init_cargo = !probe.has_cargo_toml
+                && !no_cargo_init
+                && (cargo_init || (used_tui && res.init_cargo));
+            let init_git =
+                !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
+
+            let mut files = if init_cargo {
+                let pkg = sanitize_crate_name(&dir);
+                render_new_files(&pkg, &cfg, authkestra_path.as_deref())
+            } else {
+                render_init_files(&cfg)
             };
-            let (cfg, used_tui) = config.resolve(yes, &subtitle)?;
-            let files = render_init_files(&cfg);
+            if init_git && !probe.has_gitignore {
+                files.push(render_gitignore());
+            }
+
             let report = write_files(&dir, &files, dry_run, force)?;
+
+            let git_note = if init_git {
+                if dry_run {
+                    Some(GitNote::Ok("Dry run — would run git init".to_string()))
+                } else {
+                    match run_git_init(&dir) {
+                        Ok(()) => Some(GitNote::Ok("Initialized Git repository".to_string())),
+                        Err(err) => Some(GitNote::Warn(format!("Skipped git init: {err}"))),
+                    }
+                }
+            } else {
+                None
+            };
+
+            let next_cmd = if init_cargo {
+                "cp .env.example .env && cargo run".to_string()
+            } else {
+                cfg.cargo_add_command()
+            };
 
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_init(&mut stdout, &report.written, &cfg.cargo_add_command(), dry_run)?;
+                print_outro_wizard(&mut stdout, &report.written, git_note.as_ref(), &next_cmd, dry_run)?;
             } else {
                 if dry_run {
                     println!("Dry run — would write:");
@@ -246,7 +341,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 for path in report.written {
                     println!("  {}", path.display());
                 }
-                println!("\nNext, run:\n  {}", cfg.cargo_add_command().replace('\n', "\n  "));
+                if let Some(note) = git_note {
+                    match note {
+                        GitNote::Ok(msg) | GitNote::Warn(msg) => println!("  {msg}"),
+                    }
+                }
+                println!("\nNext, run:\n  {}", next_cmd.replace('\n', "\n  "));
             }
         }
         Commands::New {
@@ -255,6 +355,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             dry_run,
             force,
             yes,
+            git,
+            no_git,
             authkestra_path,
         } => {
             let dir = PathBuf::from(&name);
@@ -262,14 +364,46 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(&name);
-            let subtitle = format!("Scaffolding new crate ({pkg_name})");
-            let (cfg, used_tui) = config.resolve(yes, &subtitle)?;
-            let files = render_new_files(pkg_name, &cfg, authkestra_path.as_deref());
+            let probe = ProjectProbe::inspect(&dir);
+            let subtitle = probe.summary_line(true, Some(pkg_name));
+            let ask_git_init = !probe.has_git_repo && !git && !no_git;
+
+            let (res, used_tui) = config.resolve(
+                yes,
+                &subtitle,
+                WizardOptions {
+                    ask_cargo_init: false,
+                    ask_git_init,
+                },
+            )?;
+            let cfg = res.config;
+            let init_git =
+                !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
+
+            let mut files = render_new_files(pkg_name, &cfg, authkestra_path.as_deref());
+            if init_git && !probe.has_gitignore {
+                files.push(render_gitignore());
+            }
+
             let report = write_files(&dir, &files, dry_run, force)?;
 
+            let git_note = if init_git {
+                if dry_run {
+                    Some(GitNote::Ok("Dry run — would run git init".to_string()))
+                } else {
+                    match run_git_init(&dir) {
+                        Ok(()) => Some(GitNote::Ok("Initialized Git repository".to_string())),
+                        Err(err) => Some(GitNote::Warn(format!("Skipped git init: {err}"))),
+                    }
+                }
+            } else {
+                None
+            };
+
+            let next_cmd = format!("cd {name} && cp .env.example .env && cargo run");
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_new(&mut stdout, &name, &report.written, dry_run)?;
+                print_outro_wizard(&mut stdout, &report.written, git_note.as_ref(), &next_cmd, dry_run)?;
             } else {
                 if dry_run {
                     println!("Dry run — would create:");
@@ -278,6 +412,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 for path in report.written {
                     println!("  {}", path.display());
+                }
+                if let Some(note) = git_note {
+                    match note {
+                        GitNote::Ok(msg) | GitNote::Warn(msg) => println!("  {msg}"),
+                    }
                 }
                 println!("\nNext steps:\n  cd {name}\n  cp .env.example .env\n  cargo run");
             }

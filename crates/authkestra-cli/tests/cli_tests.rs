@@ -2,6 +2,7 @@ use authkestra_cli::add::AddTarget;
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
+use authkestra_cli::probe::{sanitize_crate_name, ProjectProbe};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_auth_rs, render_cargo_toml, render_init_files, render_new_files};
 use authkestra_cli::tui::{
@@ -249,4 +250,75 @@ fn tui_detect_crate_name_and_rail_output() {
     assert!(rendered.contains("Detected existing Cargo.toml (acme-api)"));
     assert!(rendered.contains("Dry run"));
     assert!(rendered.contains("cargo add authkestra --features axum,memory"));
+}
+
+#[test]
+fn probe_detects_all_four_states_and_parent_git_repo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+
+    // 1. Neither Cargo nor Git
+    let p_none = ProjectProbe::inspect(root);
+    assert!(!p_none.has_cargo_toml);
+    assert!(!p_none.has_git_repo);
+    assert!(!p_none.has_gitignore);
+    assert_eq!(p_none.summary_line(false, None), "No Cargo.toml · No Git repo");
+
+    // 2. Cargo only
+    std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo-svc\"\n").unwrap();
+    let p_cargo = ProjectProbe::inspect(root);
+    assert!(p_cargo.has_cargo_toml);
+    assert_eq!(p_cargo.crate_name.as_deref(), Some("demo-svc"));
+    assert!(!p_cargo.has_git_repo);
+    assert_eq!(p_cargo.summary_line(false, None), "Detected Cargo.toml (demo-svc) · No Git repo");
+
+    // 3. Cargo + Git + .gitignore
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::write(root.join(".gitignore"), "/target\n").unwrap();
+    let p_both = ProjectProbe::inspect(root);
+    assert!(p_both.has_cargo_toml);
+    assert!(p_both.has_git_repo);
+    assert!(p_both.has_gitignore);
+    assert_eq!(p_both.summary_line(false, None), "Detected Cargo.toml (demo-svc) · Git repo");
+
+    // 4. Nested directory with no Cargo.toml inside parent Git repo
+    let sub = root.join("services/api");
+    std::fs::create_dir_all(&sub).unwrap();
+    let p_git_only = ProjectProbe::inspect(&sub);
+    assert!(!p_git_only.has_cargo_toml);
+    assert!(p_git_only.has_git_repo);
+    assert_eq!(p_git_only.summary_line(false, None), "No Cargo.toml · Git repo");
+    assert_eq!(
+        p_git_only.summary_line(true, Some("api")),
+        "Scaffolding new crate (api) · Inside existing Git repo"
+    );
+
+    assert_eq!(sanitize_crate_name(Path::new("/tmp/My App.API")), "my-app-api");
+    assert_eq!(sanitize_crate_name(Path::new("/tmp/123api")), "app-123api");
+}
+
+#[test]
+fn cli_init_cargo_and_git_flags_initialize_full_repo() {
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let tmp = tempfile::tempdir().unwrap();
+    let out = Command::new(bin)
+        .args([
+            "init",
+            "--cargo-init",
+            "--git",
+            "--yes",
+            "--dir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(tmp.path().join("Cargo.toml").is_file());
+    assert!(tmp.path().join("src/main.rs").is_file());
+    assert!(tmp.path().join("src/auth.rs").is_file());
+    assert!(tmp.path().join(".env.example").is_file());
+    assert!(tmp.path().join(".gitignore").is_file());
+    assert!(tmp.path().join(".git").is_dir());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("Initialized Git repository"));
 }

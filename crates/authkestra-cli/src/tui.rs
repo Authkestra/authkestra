@@ -1,13 +1,13 @@
 use crate::add::{AddPlan, AddTarget};
 use crate::config::{AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend};
+pub use crate::probe::detect_crate_name;
 use crossterm::cursor::{Hide, MoveToColumn, MoveUp, Show};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::style::{Attribute, Color, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor};
 use crossterm::terminal::{self, Clear, ClearType};
 use crossterm::queue;
-use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const MAX_VISIBLE_ROWS: usize = 8;
 
@@ -125,32 +125,6 @@ pub fn viewport_window(len: usize, cursor: usize, max_visible: usize) -> (usize,
     (start, start + max_visible)
 }
 
-/// Parse `[package] name = "..."` from `<dir>/Cargo.toml` if present.
-pub fn detect_crate_name(dir: &Path) -> Option<String> {
-    let content = fs::read_to_string(dir.join("Cargo.toml")).ok()?;
-    let mut in_package = false;
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            in_package = line == "[package]";
-            continue;
-        }
-        if !in_package {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("name") {
-            let rest = rest.trim_start();
-            if let Some(val) = rest.strip_prefix('=') {
-                let val = val.trim().trim_matches('"').trim_matches('\'');
-                if !val.is_empty() {
-                    return Some(val.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
 fn clear_lines<W: Write>(out: &mut W, lines: u16) -> io::Result<()> {
     if lines > 0 {
         queue!(out, MoveUp(lines))?;
@@ -202,10 +176,17 @@ pub fn print_intro<W: Write>(out: &mut W, subtitle: &str) -> io::Result<()> {
     out.flush()
 }
 
-pub fn print_outro_init<W: Write>(
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitNote {
+    Ok(String),
+    Warn(String),
+}
+
+pub fn print_outro_wizard<W: Write>(
     out: &mut W,
     written: &[PathBuf],
-    cargo_add: &str,
+    git_note: Option<&GitNote>,
+    next_cmd: &str,
     dry_run: bool,
 ) -> io::Result<()> {
     let color = use_color();
@@ -225,18 +206,43 @@ pub fn print_outro_init<W: Write>(
         )?;
         writeln!(out)?;
     }
-    let first_cmd = cargo_add.lines().next().unwrap_or(cargo_add);
+    if let Some(note) = git_note {
+        match note {
+            GitNote::Ok(msg) => {
+                write_styled(out, "✔", Some(COLOR_EMERALD), None, true, color)?;
+                write!(out, "  ")?;
+                write_styled(out, msg, Some(COLOR_EMERALD), None, false, color)?;
+                writeln!(out)?;
+            }
+            GitNote::Warn(msg) => {
+                write_styled(out, "!", Some(COLOR_WARN), None, true, color)?;
+                write!(out, "  ")?;
+                write_styled(out, msg, Some(COLOR_WARN), None, false, color)?;
+                writeln!(out)?;
+            }
+        }
+    }
+    let first_cmd = next_cmd.lines().next().unwrap_or(next_cmd);
     write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
     write!(out, "  ")?;
     write_styled(out, "Done. Next: ", Some(COLOR_MUTED), None, false, color)?;
     write_styled(out, first_cmd, Some(COLOR_TEXT), None, false, color)?;
     writeln!(out)?;
-    for extra in cargo_add.lines().skip(1) {
+    for extra in next_cmd.lines().skip(1) {
         write!(out, "   ")?;
         write_styled(out, extra, Some(COLOR_TEXT), None, false, color)?;
         writeln!(out)?;
     }
     out.flush()
+}
+
+pub fn print_outro_init<W: Write>(
+    out: &mut W,
+    written: &[PathBuf],
+    cargo_add: &str,
+    dry_run: bool,
+) -> io::Result<()> {
+    print_outro_wizard(out, written, None, cargo_add, dry_run)
 }
 
 pub fn print_outro_new<W: Write>(
@@ -770,13 +776,81 @@ const ADD_OPTIONS: &[SelectOption<AddTarget>] = &[
     SelectOption { label: "MySQL store", hint: "sql-mysql", value: AddTarget::Mysql },
 ];
 
-pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WizardOptions {
+    pub ask_cargo_init: bool,
+    pub ask_git_init: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WizardResult {
+    pub config: ProjectConfig,
+    pub init_cargo: bool,
+    pub init_git: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WizardStepKind {
+    CargoInit,
+    Framework,
+    Mode,
+    Store,
+    Auth,
+    Capabilities,
+    GitInit,
+}
+
+const CARGO_INIT_OPTIONS: &[SelectOption<bool>] = &[
+    SelectOption {
+        label: "Yes",
+        hint: "Create Cargo.toml, src/main.rs, src/auth.rs",
+        value: true,
+    },
+    SelectOption {
+        label: "No",
+        hint: "Write src/auth.rs and .env.example only",
+        value: false,
+    },
+];
+
+const GIT_INIT_OPTIONS: &[SelectOption<bool>] = &[
+    SelectOption {
+        label: "Yes",
+        hint: "Run git init and add .gitignore",
+        value: true,
+    },
+    SelectOption {
+        label: "No",
+        hint: "Skip Git initialization",
+        value: false,
+    },
+];
+
+pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<WizardResult> {
     let mut stdout = io::stdout();
     let color = use_color();
     print_intro(&mut stdout, subtitle)?;
 
     let _guard = RawModeGuard::enter()?;
 
+    let mut steps = Vec::with_capacity(7);
+    if opts.ask_cargo_init {
+        steps.push(WizardStepKind::CargoInit);
+    }
+    steps.extend_from_slice(&[
+        WizardStepKind::Framework,
+        WizardStepKind::Mode,
+        WizardStepKind::Store,
+        WizardStepKind::Auth,
+        WizardStepKind::Capabilities,
+    ]);
+    if opts.ask_git_init {
+        steps.push(WizardStepKind::GitInit);
+    }
+
+    let total = steps.len();
+    let mut cargo_idx = 0usize; // default Yes
+    let mut git_idx = 0usize; // default Yes
     let mut fw_idx = 0usize;
     let mut mode_idx = 0usize;
     let mut store_idx = 0usize;
@@ -784,69 +858,88 @@ pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
     auth_sel[0] = true; // default GitHub OAuth2
     let mut cap_sel = vec![false; CAP_OPTIONS.len()];
 
-    let mut step = 0usize;
-    loop {
-        match step {
-            0 => match select_step(
+    let mut pos = 0usize;
+    while pos < total {
+        let step_num = pos + 1;
+        let can_back = pos > 0;
+        let outcome = match steps[pos] {
+            WizardStepKind::CargoInit => match select_step(
                 &mut stdout,
-                1,
-                5,
+                step_num,
+                total,
+                "Initialize a Cargo crate here?",
+                "Cargo",
+                CARGO_INIT_OPTIONS,
+                cargo_idx,
+                can_back,
+                color,
+            )? {
+                StepOutcome::Confirm(idx) => {
+                    cargo_idx = idx;
+                    true
+                }
+                StepOutcome::Back => false,
+            },
+            WizardStepKind::Framework => match select_step(
+                &mut stdout,
+                step_num,
+                total,
                 "HTTP framework",
                 "Framework",
                 FRAMEWORK_OPTIONS,
                 fw_idx,
-                false,
+                can_back,
                 color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     fw_idx = idx;
-                    step = 1;
+                    true
                 }
-                StepOutcome::Back => {}
+                StepOutcome::Back => false,
             },
-            1 => match select_step(
+            WizardStepKind::Mode => match select_step(
                 &mut stdout,
-                2,
-                5,
+                step_num,
+                total,
                 "Auth mode",
                 "Mode",
                 MODE_OPTIONS,
                 mode_idx,
-                true,
+                can_back,
                 color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     mode_idx = idx;
-                    step = 2;
+                    true
                 }
-                StepOutcome::Back => step = 0,
+                StepOutcome::Back => false,
             },
-            2 => match select_step(
+            WizardStepKind::Store => match select_step(
                 &mut stdout,
-                3,
-                5,
+                step_num,
+                total,
                 "Storage backend",
                 "Store",
                 STORE_OPTIONS,
                 store_idx,
-                true,
+                can_back,
                 color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     store_idx = idx;
-                    step = 3;
+                    true
                 }
-                StepOutcome::Back => step = 1,
+                StepOutcome::Back => false,
             },
-            3 => match multi_select_step(
+            WizardStepKind::Auth => match multi_select_step(
                 &mut stdout,
-                4,
-                5,
+                step_num,
+                total,
                 "Auth methods & providers",
                 "Auth",
                 AUTH_OPTIONS,
                 &auth_sel,
-                true,
+                can_back,
                 false,
                 color,
             )? {
@@ -855,19 +948,19 @@ pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
                     for i in idxs {
                         auth_sel[i] = true;
                     }
-                    step = 4;
+                    true
                 }
-                StepOutcome::Back => step = 2,
+                StepOutcome::Back => false,
             },
-            4 => match multi_select_step(
+            WizardStepKind::Capabilities => match multi_select_step(
                 &mut stdout,
-                5,
-                5,
+                step_num,
+                total,
                 "Capabilities",
                 "Capabilities",
                 CAP_OPTIONS,
                 &cap_sel,
-                true,
+                can_back,
                 false,
                 color,
             )? {
@@ -876,11 +969,33 @@ pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
                     for i in idxs {
                         cap_sel[i] = true;
                     }
-                    break;
+                    true
                 }
-                StepOutcome::Back => step = 3,
+                StepOutcome::Back => false,
             },
-            _ => unreachable!(),
+            WizardStepKind::GitInit => match select_step(
+                &mut stdout,
+                step_num,
+                total,
+                "Initialize a Git repository?",
+                "Git",
+                GIT_INIT_OPTIONS,
+                git_idx,
+                can_back,
+                color,
+            )? {
+                StepOutcome::Confirm(idx) => {
+                    git_idx = idx;
+                    true
+                }
+                StepOutcome::Back => false,
+            },
+        };
+
+        if outcome {
+            pos += 1;
+        } else {
+            pos = pos.saturating_sub(1);
         }
     }
 
@@ -897,13 +1012,21 @@ pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
         .filter_map(|(i, o)| cap_sel[i].then_some(o.value))
         .collect();
 
-    Ok(ProjectConfig {
-        framework: FRAMEWORK_OPTIONS[fw_idx].value,
-        mode: MODE_OPTIONS[mode_idx].value,
-        store: STORE_OPTIONS[store_idx].value,
-        auth_methods,
-        capabilities,
+    Ok(WizardResult {
+        config: ProjectConfig {
+            framework: FRAMEWORK_OPTIONS[fw_idx].value,
+            mode: MODE_OPTIONS[mode_idx].value,
+            store: STORE_OPTIONS[store_idx].value,
+            auth_methods,
+            capabilities,
+        },
+        init_cargo: opts.ask_cargo_init && CARGO_INIT_OPTIONS[cargo_idx].value,
+        init_git: opts.ask_git_init && GIT_INIT_OPTIONS[git_idx].value,
     })
+}
+
+pub fn prompt_config_tui(subtitle: &str) -> io::Result<ProjectConfig> {
+    Ok(prompt_wizard_tui(subtitle, WizardOptions::default())?.config)
 }
 
 pub fn prompt_add_tui(

@@ -1,5 +1,6 @@
 pub mod add;
 pub mod config;
+pub mod probe;
 pub mod prompt;
 pub mod templates;
 pub mod tui;
