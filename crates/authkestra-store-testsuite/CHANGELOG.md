@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2](https://github.com/Authkestra/authkestra/compare/authkestra-store-testsuite-v0.16.1...authkestra-store-testsuite-v0.16.2) - 2026-12-22
+
+### Other
+
+- *(deps)* upgrade testcontainers to 0.29.2 ([#462](https://github.com/Authkestra/authkestra/pull/462))
+
 ## [0.16.1](https://github.com/Authkestra/authkestra/compare/authkestra-store-testsuite-v0.16.0...authkestra-store-testsuite-v0.16.1) - 2026-12-16
 
 ### Added

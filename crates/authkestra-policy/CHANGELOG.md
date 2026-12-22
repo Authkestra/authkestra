@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2](https://github.com/Authkestra/authkestra/compare/authkestra-policy-v0.16.1...authkestra-policy-v0.16.2) - 2026-12-22
+
+### Other
+
+- *(deps)* upgrade cedar-policy to 4.16 to drop transitive chrono dependency ([#464](https://github.com/Authkestra/authkestra/pull/464))
+
 ## [0.15.3](https://github.com/Authkestra/authkestra/compare/authkestra-policy-v0.15.2...authkestra-policy-v0.15.3) - 2026-11-15
 
 ### Other
