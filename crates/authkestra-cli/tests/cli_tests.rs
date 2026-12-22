@@ -1,14 +1,16 @@
-use authkestra_cli::add::AddTarget;
+use authkestra_cli::add::{build_add_plan, detect_framework, AddTarget};
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
-use authkestra_cli::probe::{sanitize_crate_name, ProjectProbe};
+use authkestra_cli::probe::{sanitize_crate_name, validate_package_name, ProjectProbe};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{
-    render_auth_rs, render_cargo_toml, render_init_files, render_new_files,
+    render_auth_rs, render_cargo_toml, render_init_files, render_main_rs, render_new_files,
+    render_readme, GeneratedFile,
 };
 use authkestra_cli::tui::{
-    detect_crate_name, format_collapsed_line, print_intro, print_outro_init, truncate_to_width,
+    detect_crate_name, format_collapsed_fitted, format_collapsed_line, format_option_row_fitted,
+    format_question_line, format_rail_line, print_intro, print_outro_init, truncate_to_width,
     viewport_window,
 };
 use authkestra_cli::write_files;
@@ -362,4 +364,417 @@ fn cli_init_cargo_and_git_flags_initialize_full_repo() {
     assert!(tmp.path().join(".git").is_dir());
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("Initialized Git repository"));
+}
+
+#[test]
+fn detect_framework_ignores_comments_and_inspects_manifest_declarations() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n# previously used actix-web\n[dependencies]\naxum = \"0.8\"\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Axum);
+
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n[dependencies]\nauthkestra = { version = \"0.16\", features = [\"actix\"] }\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Actix);
+
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\ndescription = \"not axum or actix-web\"\n[dependencies]\nserde = \"1\"\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::None);
+
+    // Target-specific dependencies should also be checked.
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n[target.'cfg(unix)'.dependencies]\nactix-web = \"4\"\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Actix);
+}
+
+#[test]
+fn build_add_plan_includes_sqlx_deduplicates_imports_orders_pool_and_wires_mcp() {
+    let op_sqlite = build_add_plan(&[AddTarget::Op, AddTarget::Sqlite], Framework::Axum);
+    assert!(op_sqlite
+        .cargo_add
+        .contains("cargo add sqlx --features runtime-tokio,sqlite"));
+    assert!(op_sqlite
+        .cargo_add
+        .contains("cargo add authkestra-store-sqlx --features sqlite"));
+    let pool_pos = op_sqlite.snippet.find("SqlitePoolOptions").unwrap();
+    let op_pos = op_sqlite
+        .snippet
+        .find("SqlxOpStore::new(pool.clone())")
+        .unwrap();
+    assert!(
+        pool_pos < op_pos,
+        "pool must be initialized before SqlxOpStore:\n{}",
+        op_sqlite.snippet
+    );
+
+    let pg = build_add_plan(&[AddTarget::Postgres], Framework::Axum);
+    assert!(pg
+        .cargo_add
+        .contains("cargo add sqlx --features runtime-tokio,postgres"));
+
+    let my = build_add_plan(&[AddTarget::Mysql], Framework::Axum);
+    assert!(my
+        .cargo_add
+        .contains("cargo add sqlx --features runtime-tokio,mysql"));
+
+    let oauth = build_add_plan(
+        &[
+            AddTarget::Github,
+            AddTarget::Google,
+            AddTarget::Discord,
+            AddTarget::Oidc,
+        ],
+        Framework::Axum,
+    );
+    assert_eq!(
+        oauth
+            .snippet
+            .matches("use authkestra::core::OAuth2Flow;")
+            .count(),
+        1
+    );
+
+    let mcp_axum = build_add_plan(&[AddTarget::Mcp], Framework::Axum);
+    assert!(mcp_axum
+        .snippet
+        .contains("#[authkestra(store)] pub mcp: Arc<McpRouter>"));
+    assert!(mcp_axum.snippet.contains("McpRouter::builder"));
+    assert!(mcp_axum.snippet.contains("use std::sync::Arc;"));
+
+    let mcp_actix = build_add_plan(&[AddTarget::Mcp], Framework::Actix);
+    assert!(mcp_actix
+        .snippet
+        .contains("#[authkestra(store)] pub mcp: Arc<McpRouter>"));
+    assert!(mcp_actix.snippet.contains("McpRouter::builder"));
+}
+
+#[test]
+fn write_files_enforces_exclusive_create_and_rolls_back_on_mid_loop_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dup = vec![
+        GeneratedFile {
+            path: "a.txt".to_string(),
+            content: "first".to_string(),
+        },
+        GeneratedFile {
+            path: "a.txt".to_string(),
+            content: "second".to_string(),
+        },
+    ];
+    let err = write_files(tmp.path(), &dup, false, false).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+    assert!(
+        !tmp.path().join("a.txt").exists(),
+        "partial file should be rolled back on exclusive-create failure"
+    );
+}
+
+#[test]
+fn cli_omitted_auth_keeps_default_and_no_auth_clears_it() {
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let out_default = Command::new(bin)
+        .args(["features", "--store", "redis", "--yes"])
+        .output()
+        .unwrap();
+    assert!(out_default.status.success());
+    let stdout_default = String::from_utf8(out_default.stdout).unwrap();
+    assert!(
+        stdout_default.contains("github"),
+        "stdout: {stdout_default}"
+    );
+
+    let out_none = Command::new(bin)
+        .args(["features", "--store", "redis", "--no-auth"])
+        .output()
+        .unwrap();
+    assert!(out_none.status.success());
+    let stdout_none = String::from_utf8(out_none.stdout).unwrap();
+    assert!(!stdout_none.contains("github"), "stdout: {stdout_none}");
+
+    let cfg = ProjectConfig {
+        auth_methods: vec![],
+        ..Default::default()
+    };
+    assert!(cfg.ak_new_command("demo").contains("--no-auth"));
+}
+
+#[test]
+fn cli_init_includes_target_dir_and_preserves_existing_env() {
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let tmp = tempfile::tempdir().unwrap();
+
+    // 1. init --cargo-init --dir <tmp> with existing .env
+    std::fs::write(tmp.path().join(".env"), "EXISTING=1\n").unwrap();
+    let out_cargo = Command::new(bin)
+        .args([
+            "init",
+            "--dir",
+            tmp.path().to_str().unwrap(),
+            "--cargo-init",
+            "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(out_cargo.status.success());
+    let stdout_cargo = String::from_utf8(out_cargo.stdout).unwrap();
+    assert!(stdout_cargo.contains(&format!("cd {}", tmp.path().display())));
+    assert!(!stdout_cargo.contains("cp .env.example .env"));
+
+    // 2. init --dir <tmp> on existing Cargo.toml includes cd <dir> before cargo add
+    let out_existing = Command::new(bin)
+        .args([
+            "init",
+            "--dir",
+            tmp.path().to_str().unwrap(),
+            "--force",
+            "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(out_existing.status.success());
+    let stdout_existing = String::from_utf8(out_existing.stdout).unwrap();
+    let cd_pos = stdout_existing
+        .find(&format!("cd {}", tmp.path().display()))
+        .unwrap();
+    let add_pos = stdout_existing.find("cargo add authkestra").unwrap();
+    assert!(cd_pos < add_pos);
+
+    // 3. new with pre-existing .env does not emit cp .env.example .env
+    let tmp_parent = tempfile::tempdir().unwrap();
+    let app_dir = tmp_parent.path().join("demo");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(app_dir.join(".env"), "SECRET=keep\n").unwrap();
+    let out_new = Command::new(bin)
+        .args(["new", app_dir.to_str().unwrap(), "--yes"])
+        .output()
+        .unwrap();
+    assert!(out_new.status.success());
+    let stdout_new = String::from_utf8(out_new.stdout).unwrap();
+    assert!(!stdout_new.contains("cp .env.example .env"));
+}
+
+#[test]
+fn cli_new_rejects_invalid_package_names_before_writing() {
+    assert!(validate_package_name("my_app-1").is_ok());
+    assert!(validate_package_name("my\"app").is_err());
+    assert!(validate_package_name("123app").is_err());
+    assert!(validate_package_name("fn").is_err());
+
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let tmp = tempfile::tempdir().unwrap();
+    let bad_path = tmp.path().join("my\"app");
+    let out = Command::new(bin)
+        .args(["new", bad_path.to_str().unwrap(), "--yes"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(!bad_path.exists());
+
+    let bad_digit = tmp.path().join("123app");
+    let out2 = Command::new(bin)
+        .args(["new", bad_digit.to_str().unwrap(), "--yes"])
+        .output()
+        .unwrap();
+    assert!(!out2.status.success());
+    assert!(!bad_digit.exists());
+}
+
+#[test]
+fn prompt_returns_unexpected_eof_on_truncated_input() {
+    let mut reader = Cursor::new("");
+    let mut out = Vec::new();
+    let err = prompt_config(&mut reader, &mut out).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+
+    let mut reader2 = Cursor::new("");
+    let mut out2 = Vec::new();
+    let err2 = prompt_add(&mut reader2, &mut out2, Framework::Axum).unwrap_err();
+    assert_eq!(err2.kind(), std::io::ErrorKind::UnexpectedEof);
+}
+
+#[test]
+fn render_cargo_toml_escapes_windows_and_quoted_paths() {
+    let cfg = ProjectConfig {
+        framework: Framework::Axum,
+        mode: AuthMode::Both,
+        store: StoreBackend::Sqlite,
+        auth_methods: vec![],
+        capabilities: vec![Capability::Op],
+    };
+
+    for raw in [r"C:\Users\me\authkestra", r#"my"dir/authkestra"#] {
+        let rendered = render_cargo_toml("demo", &cfg, Some(Path::new(raw)));
+        let parsed: toml::Table =
+            toml::from_str(&rendered).expect("rendered Cargo.toml must be valid TOML");
+        let deps = parsed["dependencies"].as_table().unwrap();
+        assert_eq!(deps["authkestra"]["path"].as_str().unwrap(), raw);
+        let expected_sqlx = Path::new(raw)
+            .parent()
+            .unwrap_or(Path::new(raw))
+            .join("authkestra-store-sqlx");
+        assert_eq!(
+            deps["authkestra-store-sqlx"]["path"].as_str().unwrap(),
+            expected_sqlx.to_str().unwrap()
+        );
+    }
+}
+
+#[test]
+fn templates_cover_redis_placeholder_sql_migrations_session_expiry_op_state_and_security() {
+    // 1. Redis credential placeholder never reports fake write success.
+    let redis_cfg = ProjectConfig {
+        framework: Framework::Axum,
+        mode: AuthMode::Sessions,
+        store: StoreBackend::Redis,
+        auth_methods: vec![AuthMethod::Webauthn, AuthMethod::Totp],
+        capabilities: vec![],
+    };
+    let redis_auth = render_auth_rs(&redis_cfg);
+    assert!(redis_auth.contains("PlaceholderCredentialStore"));
+    assert!(!redis_auth.contains("Ok(())"));
+    assert!(!redis_auth.contains("Ok(vec![])"));
+    assert_eq!(
+        redis_auth
+            .matches("Err(authkestra::core::AuthError::Unsupported)")
+            .count(),
+        5
+    );
+
+    // 2. All SQL backends migrate credential store and use conditional expired-row delete.
+    for (store, del_expired) in [
+        (
+            StoreBackend::Postgres,
+            "DELETE FROM ak_sessions WHERE id = $1 AND expires_at <= $2",
+        ),
+        (
+            StoreBackend::Sqlite,
+            "DELETE FROM ak_sessions WHERE id = ? AND expires_at <= ?",
+        ),
+        (
+            StoreBackend::Mysql,
+            "DELETE FROM ak_sessions WHERE id = ? AND expires_at <= ?",
+        ),
+    ] {
+        let cfg = ProjectConfig {
+            framework: Framework::Axum,
+            mode: AuthMode::Both,
+            store,
+            auth_methods: vec![AuthMethod::Webauthn, AuthMethod::Totp],
+            capabilities: vec![Capability::Op, Capability::Mcp],
+        };
+        let auth = render_auth_rs(&cfg);
+        assert!(auth.contains("cred_store.migrate().await?;"));
+        assert!(auth.contains(del_expired));
+        assert!(!auth.contains("self.delete_session(id)"));
+        assert!(auth.contains("pub async fn build_op_store()"));
+        assert!(auth.contains("op_store.migrate().await?;"));
+        assert!(auth.contains("replace-with-at-least-32-random-bytes"));
+        assert!(auth.contains(".map(|v| v != \"false\").unwrap_or(true)"));
+        assert!(auth.contains("HumanApproved example"));
+
+        let axum_main = render_main_rs(&cfg);
+        assert!(axum_main.contains("let op_store = auth::build_op_store().await?;"));
+        assert!(axum_main.contains("let op_config = auth::build_op_config();"));
+        assert!(axum_main.contains("auth::AppState { auth: engine, mcp, op_store, op_config }"));
+        assert!(axum_main.contains("\"127.0.0.1\""));
+        assert!(!axum_main.contains("\"0.0.0.0\""));
+        assert!(axum_main.contains("http://{host}:{port}"));
+
+        let mut actix_cfg = cfg.clone();
+        actix_cfg.framework = Framework::Actix;
+        let actix_main = render_main_rs(&actix_cfg);
+        assert!(actix_main.contains("let op_store = auth::build_op_store().await"));
+        assert!(actix_main.contains("let op_config = auth::build_op_config();"));
+        assert!(actix_main.contains("auth::AppState { auth: engine, mcp, op_store, op_config }"));
+        assert!(actix_main.contains("\"127.0.0.1\""));
+        assert!(!actix_main.contains("\"0.0.0.0\""));
+        assert!(actix_main.contains("http://{host}:{port}"));
+
+        let mut op_only = cfg.clone();
+        op_only.capabilities = vec![Capability::Op];
+        let op_only_main = render_main_rs(&op_only);
+        assert!(op_only_main.contains("auth::AppState { auth: engine, op_store, op_config }"));
+    }
+
+    let readme = render_readme("demo", &redis_cfg);
+    assert!(readme.contains("otherwise merge new keys into your existing `.env`"));
+}
+
+#[test]
+fn cli_git_init_failure_exits_nonzero_with_retry_hint() {
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let tmp = tempfile::tempdir().unwrap();
+    let empty_path = tempfile::tempdir().unwrap();
+
+    let out = Command::new(bin)
+        .env("PATH", empty_path.path())
+        .args([
+            "init",
+            "--cargo-init",
+            "--git",
+            "--yes",
+            "--dir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(tmp.path().join("Cargo.toml").is_file());
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(combined.contains("retry with `git"));
+}
+
+#[test]
+fn tui_narrow_width_never_wraps_rows() {
+    for width in [12, 20, 30] {
+        let opt = format_option_row_fitted(
+            "●",
+            "PostgreSQL (sqlx)",
+            "Normalized tables + migrations",
+            20,
+            width,
+        );
+        assert!(
+            opt.chars().count() <= width,
+            "width={width}: option row overflowed: {opt:?}"
+        );
+
+        let collapsed = format_collapsed_fitted("Capabilities", "MCP tool guard, Cedar", width);
+        assert!(
+            collapsed.chars().count() <= width,
+            "width={width}: collapsed line overflowed: {collapsed:?}"
+        );
+
+        let q = format_question_line("Auth methods & providers", 4, 5, width);
+        assert!(
+            q.chars().count() <= width,
+            "width={width}: question line overflowed: {q:?}"
+        );
+
+        let foot = format_rail_line(
+            "└",
+            "↑↓ move · Enter select · Backspace back · Esc cancel",
+            width,
+        );
+        assert!(
+            foot.chars().count() <= width,
+            "width={width}: footer line overflowed: {foot:?}"
+        );
+    }
 }

@@ -143,14 +143,69 @@ impl fmt::Display for AddTarget {
     }
 }
 
+fn dep_table_detects(table: &toml::Table) -> (bool, bool) {
+    let mut has_actix = table.contains_key("actix-web") || table.contains_key("authkestra-actix");
+    let mut has_axum = table.contains_key("axum") || table.contains_key("authkestra-axum");
+
+    if let Some(authkestra) = table.get("authkestra").and_then(|v| v.as_table()) {
+        if let Some(features) = authkestra.get("features").and_then(|v| v.as_array()) {
+            for feat in features.iter().filter_map(|v| v.as_str()) {
+                if feat == "actix" {
+                    has_actix = true;
+                } else if feat == "axum" {
+                    has_axum = true;
+                }
+            }
+        }
+    }
+
+    (has_actix, has_axum)
+}
+
 pub fn detect_framework(dir: &Path) -> Framework {
     let cargo_path = dir.join("Cargo.toml");
     let Ok(contents) = fs::read_to_string(cargo_path) else {
         return Framework::Axum;
     };
-    if contents.contains("actix-web") || contents.contains("\"actix\"") {
+    let Ok(table) = toml::from_str::<toml::Table>(&contents) else {
+        return Framework::None;
+    };
+
+    let mut has_actix = false;
+    let mut has_axum = false;
+
+    let mut check = |t: &toml::Table| {
+        let (a, x) = dep_table_detects(t);
+        has_actix |= a;
+        has_axum |= x;
+    };
+
+    for section in ["dependencies", "dev-dependencies"] {
+        if let Some(deps) = table.get(section).and_then(|v| v.as_table()) {
+            check(deps);
+        }
+    }
+    if let Some(ws_deps) = table
+        .get("workspace")
+        .and_then(|v| v.as_table())
+        .and_then(|w| w.get("dependencies"))
+        .and_then(|v| v.as_table())
+    {
+        check(ws_deps);
+    }
+    if let Some(targets) = table.get("target").and_then(|v| v.as_table()) {
+        for target_cfg in targets.values().filter_map(|v| v.as_table()) {
+            for section in ["dependencies", "dev-dependencies"] {
+                if let Some(deps) = target_cfg.get(section).and_then(|v| v.as_table()) {
+                    check(deps);
+                }
+            }
+        }
+    }
+
+    if has_actix {
         Framework::Actix
-    } else if contents.contains("axum") || contents.contains("\"axum\"") {
+    } else if has_axum {
         Framework::Axum
     } else {
         Framework::None
@@ -183,7 +238,16 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
         Framework::None => push("engine"),
     }
 
-    let has_sql = items.iter().any(|t| t.sqlx_driver().is_some());
+    let mut sql_drivers = Vec::new();
+    for item in items {
+        if let Some(driver) = item.sqlx_driver() {
+            if !sql_drivers.contains(&driver) {
+                sql_drivers.push(driver);
+            }
+        }
+    }
+
+    let has_sql = !sql_drivers.is_empty();
     let has_mcp = items.contains(&AddTarget::Mcp);
     let has_op = items.contains(&AddTarget::Op);
 
@@ -196,10 +260,14 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
     }
 
     let mut cargo_add = format!("cargo add authkestra --features {}", features.join(","));
-    if has_op && has_sql {
-        if let Some(driver) = items.iter().find_map(|t| t.sqlx_driver()) {
+    if has_sql {
+        let drivers = sql_drivers.join(",");
+        cargo_add.push_str(&format!(
+            "\ncargo add sqlx --features runtime-tokio,{drivers}"
+        ));
+        if has_op {
             cargo_add.push_str(&format!(
-                "\ncargo add authkestra-store-sqlx --features {driver}"
+                "\ncargo add authkestra-store-sqlx --features {drivers}"
             ));
         }
     }
@@ -271,79 +339,102 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
         }
     }
 
-    let mut lines = Vec::new();
-    lines.push("// Add to src/auth.rs:".to_string());
+    let mut imports = Vec::new();
+    let mut seen_imports = BTreeSet::new();
+    let mut push_import = |line: &str| {
+        let s = line.to_string();
+        if seen_imports.insert(s.clone()) {
+            imports.push(s);
+        }
+    };
+    let mut store_lines = Vec::new();
+    let mut body_lines = Vec::new();
 
     for item in items {
         match item {
             AddTarget::Github => {
-                lines.push("use authkestra::core::OAuth2Flow;".to_string());
-                lines.push("use authkestra::providers::github::GithubProvider;".to_string());
-                lines.push(
+                push_import("use authkestra::core::OAuth2Flow;");
+                push_import("use authkestra::providers::github::GithubProvider;");
+                body_lines.push(
                     "let builder = builder.provider(OAuth2Flow::new(GithubProvider::new(client_id, client_secret, redirect_uri)));".to_string(),
                 );
             }
             AddTarget::Google => {
-                lines.push("use authkestra::core::OAuth2Flow;".to_string());
-                lines.push("use authkestra::providers::google::GoogleProvider;".to_string());
-                lines.push(
+                push_import("use authkestra::core::OAuth2Flow;");
+                push_import("use authkestra::providers::google::GoogleProvider;");
+                body_lines.push(
                     "let builder = builder.provider(OAuth2Flow::new(GoogleProvider::new(client_id, client_secret, redirect_uri)));".to_string(),
                 );
             }
             AddTarget::Discord => {
-                lines.push("use authkestra::core::OAuth2Flow;".to_string());
-                lines.push("use authkestra::providers::discord::DiscordProvider;".to_string());
-                lines.push(
+                push_import("use authkestra::core::OAuth2Flow;");
+                push_import("use authkestra::providers::discord::DiscordProvider;");
+                body_lines.push(
                     "let builder = builder.provider(OAuth2Flow::new(DiscordProvider::new(client_id, client_secret, redirect_uri)));".to_string(),
                 );
             }
             AddTarget::Oidc => {
-                lines.push("use authkestra::core::OAuth2Flow;".to_string());
-                lines.push("use authkestra::oidc::OidcProvider;".to_string());
-                lines.push(
+                push_import("use authkestra::core::OAuth2Flow;");
+                push_import("use authkestra::oidc::OidcProvider;");
+                body_lines.push(
                     "let builder = builder.provider(OAuth2Flow::new(OidcProvider::discover(id, secret, uri, issuer, ttl).await?));".to_string(),
                 );
             }
             AddTarget::Webauthn => {
-                lines.push("use authkestra::webauthn::WebAuthnAuthMethod;".to_string());
-                lines.push(
+                push_import("use authkestra::webauthn::WebAuthnAuthMethod;");
+                body_lines.push(
                     "let builder = builder.with_webauthn(webauthn, cred_store.clone());"
                         .to_string(),
                 );
             }
             AddTarget::Totp => {
-                lines.push("use authkestra::totp::TotpAuthMethod;".to_string());
-                lines.push("let builder = builder.with_mfa_method(TotpAuthMethod::new(cred_store.clone()));".to_string());
+                push_import("use authkestra::totp::TotpAuthMethod;");
+                body_lines.push("let builder = builder.with_mfa_method(TotpAuthMethod::new(cred_store.clone()));".to_string());
             }
             AddTarget::MagicLink => {
-                lines.push("use authkestra::core::auth::MagicLinkAuthMethod;".to_string());
+                push_import("use authkestra::core::auth::MagicLinkAuthMethod;");
             }
             AddTarget::Otp => {
-                lines.push("use authkestra::core::auth::OtpAuthMethod;".to_string());
+                push_import("use authkestra::core::auth::OtpAuthMethod;");
             }
             AddTarget::RecoveryCodes => {
-                lines.push("use authkestra::core::auth::RecoveryCodeAuthMethod;".to_string());
+                push_import("use authkestra::core::auth::RecoveryCodeAuthMethod;");
             }
             AddTarget::Mcp => {
-                lines.push("use authkestra::core::auth::ReproofRequirement;".to_string());
-                lines.push(
-                    "use authkestra::mcp::{McpRouter, McpSecurityTier, ToolDefinition};"
-                        .to_string(),
-                );
+                push_import("use authkestra::core::auth::ReproofRequirement;");
+                push_import("use authkestra::mcp::{McpRouter, McpSecurityTier, ToolDefinition};");
                 match framework {
                     Framework::Axum => {
-                        lines.push("use authkestra::axum::mcp_axum_router;".to_string());
-                        lines.push(
+                        push_import("use std::sync::Arc;");
+                        push_import("use authkestra::axum::mcp_axum_router;");
+                        body_lines.push(
+                            "// Add to AppState: #[authkestra(store)] pub mcp: Arc<McpRouter>,"
+                                .to_string(),
+                        );
+                        body_lines.push(
+                            "let mcp = Arc::new(McpRouter::builder(pending_store, execution_store).build());"
+                                .to_string(),
+                        );
+                        body_lines.push(
                             "let app = app.merge(mcp_axum_router::<AppState>(\"/mcp\"));"
                                 .to_string(),
                         );
                     }
                     Framework::Actix => {
-                        lines.push("use authkestra::actix::mcp_actix_scope;".to_string());
-                        lines.push("app.service(mcp_actix_scope(\"/mcp\"));".to_string());
+                        push_import("use std::sync::Arc;");
+                        push_import("use authkestra::actix::mcp_actix_scope;");
+                        body_lines.push(
+                            "// Add to AppState: #[authkestra(store)] pub mcp: Arc<McpRouter>,"
+                                .to_string(),
+                        );
+                        body_lines.push(
+                            "let mcp = Arc::new(McpRouter::builder(pending_store, execution_store).build());"
+                                .to_string(),
+                        );
+                        body_lines.push("app.service(mcp_actix_scope(\"/mcp\"));".to_string());
                     }
                     Framework::None => {
-                        lines.push(
+                        body_lines.push(
                             "let mcp = McpRouter::builder(pending_store, execution_store).build();"
                                 .to_string(),
                         );
@@ -351,64 +442,69 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
                 }
             }
             AddTarget::Policy => {
-                lines.push(
-                    "use authkestra::policy::{MemoryResourceLoader, PolicyEngine};".to_string(),
-                );
-                lines.push("let policy = PolicyEngine::builder().policies(cedar_src).loader(MemoryResourceLoader::new()).build()?;".to_string());
+                push_import("use authkestra::policy::{MemoryResourceLoader, PolicyEngine};");
+                body_lines.push("let policy = PolicyEngine::builder().policies(cedar_src).loader(MemoryResourceLoader::new()).build()?;".to_string());
             }
             AddTarget::Op => {
-                lines.push("use authkestra::op::config::OpConfig;".to_string());
+                push_import("use authkestra::op::config::OpConfig;");
                 if has_sql {
-                    lines.push("let op_store = Arc::new(authkestra_store_sqlx::SqlxOpStore::new(pool.clone()));".to_string());
+                    push_import("use std::sync::Arc;");
+                    body_lines.push(
+                        "let op_store = authkestra_store_sqlx::SqlxOpStore::new(pool.clone());"
+                            .to_string(),
+                    );
+                    body_lines.push("op_store.migrate().await?;".to_string());
+                    body_lines.push("let op_store = Arc::new(op_store);".to_string());
                 }
             }
             AddTarget::Ssf => {
-                lines.push(
-                    "use authkestra::ssf::{LoggingHandler, PushReceiver, SetVerifier};".to_string(),
-                );
+                push_import("use authkestra::ssf::{LoggingHandler, PushReceiver, SetVerifier};");
                 match framework {
-                    Framework::Axum => {
-                        lines.push("use authkestra::axum::ssf_axum_router;".to_string())
-                    }
-                    Framework::Actix => {
-                        lines.push("use authkestra::actix::ssf_actix_scope;".to_string())
-                    }
+                    Framework::Axum => push_import("use authkestra::axum::ssf_axum_router;"),
+                    Framework::Actix => push_import("use authkestra::actix::ssf_actix_scope;"),
                     Framework::None => {}
                 }
             }
             AddTarget::Devsig => {
-                lines.push("use authkestra::devsig::DeviceIdentity;".to_string());
+                push_import("use authkestra::devsig::DeviceIdentity;");
             }
             AddTarget::Captcha => {
-                lines.push("use authkestra::core::CaptchaVerifier;".to_string());
+                push_import("use authkestra::core::CaptchaVerifier;");
             }
             AddTarget::Redis => {
-                lines.push("use authkestra::store::redis::RedisStore;".to_string());
-                lines.push("let session_store = Arc::new(RedisStore::new(&redis_url, \"authkestra\".into())?);".to_string());
+                push_import("use std::sync::Arc;");
+                push_import("use authkestra::store::redis::RedisStore;");
+                store_lines.push("let session_store = Arc::new(RedisStore::new(&redis_url, \"authkestra\".into())?);".to_string());
             }
             AddTarget::Postgres => {
-                lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push(
+                push_import("use authkestra::store::sql::SqlxCredentialStore;");
+                store_lines.push(
                     "let pool = sqlx::postgres::PgPoolOptions::new().connect(&db_url).await?;"
                         .to_string(),
                 );
             }
             AddTarget::Sqlite => {
-                lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push(
+                push_import("use authkestra::store::sql::SqlxCredentialStore;");
+                store_lines.push(
                     "let pool = sqlx::sqlite::SqlitePoolOptions::new().connect(&db_url).await?;"
                         .to_string(),
                 );
             }
             AddTarget::Mysql => {
-                lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push(
+                push_import("use authkestra::store::sql::SqlxCredentialStore;");
+                store_lines.push(
                     "let pool = sqlx::mysql::MySqlPoolOptions::new().connect(&db_url).await?;"
                         .to_string(),
                 );
             }
         }
     }
+
+    let mut lines = Vec::new();
+    lines.push("// Add to src/auth.rs:".to_string());
+    lines.extend(imports);
+    lines.extend(store_lines);
+    lines.extend(body_lines);
 
     AddPlan {
         features,

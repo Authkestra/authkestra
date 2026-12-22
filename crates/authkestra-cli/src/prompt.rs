@@ -9,7 +9,13 @@ fn use_color() -> bool {
 
 fn read_line<R: BufRead>(reader: &mut R) -> io::Result<String> {
     let mut buf = String::new();
-    reader.read_line(&mut buf)?;
+    let n = reader.read_line(&mut buf)?;
+    if n == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "input ended before the prompt was answered",
+        ));
+    }
     Ok(buf.trim().to_string())
 }
 

@@ -287,7 +287,9 @@ impl ProjectConfig {
             format!("--store {}", self.store),
         ];
 
-        if !self.auth_methods.is_empty() {
+        if self.auth_methods.is_empty() {
+            parts.push("--no-auth".to_string());
+        } else {
             let auth = self
                 .auth_methods
                 .iter()

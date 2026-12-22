@@ -7,7 +7,7 @@ pub mod tui;
 
 use crate::templates::GeneratedFile;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -53,7 +53,31 @@ pub fn write_files(
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(&dest, &file.content)?;
+            if force {
+                fs::write(&dest, &file.content)?;
+            } else {
+                let mut f = match fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&dest)
+                {
+                    Ok(f) => f,
+                    Err(err) => {
+                        for created in &written {
+                            let _ = fs::remove_file(created);
+                        }
+                        return Err(err);
+                    }
+                };
+                if let Err(err) = f.write_all(file.content.as_bytes()) {
+                    drop(f);
+                    let _ = fs::remove_file(&dest);
+                    for created in &written {
+                        let _ = fs::remove_file(created);
+                    }
+                    return Err(err);
+                }
+            }
         }
         written.push(dest);
     }

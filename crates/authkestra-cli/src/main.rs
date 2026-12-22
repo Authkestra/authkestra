@@ -2,7 +2,9 @@ use authkestra_cli::add::{build_add_plan, detect_framework, AddTarget};
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
-use authkestra_cli::probe::{render_gitignore, run_git_init, sanitize_crate_name, ProjectProbe};
+use authkestra_cli::probe::{
+    render_gitignore, run_git_init, sanitize_crate_name, validate_package_name, ProjectProbe,
+};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_init_files, render_new_files};
 use authkestra_cli::tui::{
@@ -12,8 +14,42 @@ use authkestra_cli::tui::{
 use authkestra_cli::write_files;
 use clap::{Args, Parser, Subcommand};
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty()
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b':' | b'@' | b'+' | b'-')
+        })
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+fn format_env_run_steps(has_env: bool) -> [&'static str; 2] {
+    if has_env {
+        [
+            "# Merge .env.example into your existing .env (preserving existing values)",
+            "cargo run",
+        ]
+    } else {
+        [
+            "cp .env.example .env  # edit .env with real secrets before running",
+            "cargo run",
+        ]
+    }
+}
+
+fn git_retry_cmd(dir: &Path) -> String {
+    if dir == Path::new(".") {
+        "git init".to_string()
+    } else {
+        format!("git -C {} init", shell_quote(&dir.display().to_string()))
+    }
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -38,7 +74,11 @@ struct ConfigArgs {
     store: Option<StoreBackend>,
 
     #[arg(long, value_enum, value_delimiter = ',')]
-    auth: Vec<AuthMethod>,
+    auth: Option<Vec<AuthMethod>>,
+
+    /// Configure with no default authentication providers
+    #[arg(long, conflicts_with = "auth")]
+    no_auth: bool,
 
     #[arg(long, value_enum, value_delimiter = ',')]
     cap: Vec<Capability>,
@@ -49,7 +89,8 @@ impl ConfigArgs {
         self.framework.is_some()
             || self.mode.is_some()
             || self.store.is_some()
-            || !self.auth.is_empty()
+            || self.auth.is_some()
+            || self.no_auth
             || !self.cap.is_empty()
     }
 
@@ -83,14 +124,12 @@ impl ConfigArgs {
                     framework: self.framework.unwrap_or(defaults.framework),
                     mode: self.mode.unwrap_or(defaults.mode),
                     store: self.store.unwrap_or(defaults.store),
-                    auth_methods: if self.auth.is_empty() {
-                        if self.has_any_flag() {
-                            Vec::new()
-                        } else {
-                            defaults.auth_methods
-                        }
+                    auth_methods: if self.no_auth {
+                        Vec::new()
+                    } else if let Some(auth) = self.auth {
+                        auth
                     } else {
-                        self.auth
+                        defaults.auth_methods
                     },
                     capabilities: self.cap,
                 },
@@ -309,24 +348,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             let report = write_files(&dir, &files, dry_run, force)?;
 
+            let mut git_failed: Option<String> = None;
             let git_note = if init_git {
                 if dry_run {
                     Some(GitNote::Ok("Dry run — would run git init".to_string()))
                 } else {
                     match run_git_init(&dir) {
                         Ok(()) => Some(GitNote::Ok("Initialized Git repository".to_string())),
-                        Err(err) => Some(GitNote::Warn(format!("Skipped git init: {err}"))),
+                        Err(err) => {
+                            let retry = git_retry_cmd(&dir);
+                            let msg = format!(
+                                "Failed to initialize Git repository: {err} (retry with `{retry}` without rewriting files)"
+                            );
+                            git_failed = Some(msg.clone());
+                            Some(GitNote::Warn(msg))
+                        }
                     }
                 }
             } else {
                 None
             };
 
-            let next_cmd = if init_cargo {
-                "cp .env.example .env && cargo run".to_string()
+            let mut next_cmd = if init_cargo {
+                format_env_run_steps(probe.has_env).join("\n")
             } else {
                 cfg.cargo_add_command()
             };
+            if dir != Path::new(".") {
+                next_cmd = format!("cd {}\n{next_cmd}", shell_quote(&dir.display().to_string()));
+            }
 
             if used_tui {
                 let mut stdout = io::stdout();
@@ -353,6 +403,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 println!("\nNext, run:\n  {}", next_cmd.replace('\n', "\n  "));
             }
+
+            if let Some(msg) = git_failed {
+                return Err(msg.into());
+            }
         }
         Commands::New {
             name,
@@ -365,7 +419,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             authkestra_path,
         } => {
             let dir = PathBuf::from(&name);
-            let pkg_name = dir.file_name().and_then(|s| s.to_str()).unwrap_or(&name);
+            let pkg_name = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| format!("invalid project directory name '{name}'"))?;
+            validate_package_name(pkg_name)?;
             let probe = ProjectProbe::inspect(&dir);
             let subtitle = probe.summary_line(true, Some(pkg_name));
             let ask_git_init = !probe.has_git_repo && !git && !no_git;
@@ -388,20 +446,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             let report = write_files(&dir, &files, dry_run, force)?;
 
+            let mut git_failed: Option<String> = None;
             let git_note = if init_git {
                 if dry_run {
                     Some(GitNote::Ok("Dry run — would run git init".to_string()))
                 } else {
                     match run_git_init(&dir) {
                         Ok(()) => Some(GitNote::Ok("Initialized Git repository".to_string())),
-                        Err(err) => Some(GitNote::Warn(format!("Skipped git init: {err}"))),
+                        Err(err) => {
+                            let retry = git_retry_cmd(&dir);
+                            let msg = format!(
+                                "Failed to initialize Git repository: {err} (retry with `{retry}` without rewriting files)"
+                            );
+                            git_failed = Some(msg.clone());
+                            Some(GitNote::Warn(msg))
+                        }
                     }
                 }
             } else {
                 None
             };
 
-            let next_cmd = format!("cd {name} && cp .env.example .env && cargo run");
+            let env_steps = format_env_run_steps(probe.has_env);
+            let next_cmd = format!(
+                "cd {}\n{}\n{}",
+                shell_quote(&name),
+                env_steps[0],
+                env_steps[1]
+            );
             if used_tui {
                 let mut stdout = io::stdout();
                 print_outro_wizard(
@@ -425,7 +497,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         GitNote::Ok(msg) | GitNote::Warn(msg) => println!("  {msg}"),
                     }
                 }
-                println!("\nNext steps:\n  cd {name}\n  cp .env.example .env\n  cargo run");
+                println!("\nNext steps:\n  {}", next_cmd.replace('\n', "\n  "));
+            }
+
+            if let Some(msg) = git_failed {
+                return Err(msg.into());
             }
         }
     }

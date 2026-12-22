@@ -11,6 +11,7 @@ pub struct ProjectProbe {
     pub crate_name: Option<String>,
     pub has_git_repo: bool,
     pub has_gitignore: bool,
+    pub has_env: bool,
 }
 
 impl ProjectProbe {
@@ -24,12 +25,14 @@ impl ProjectProbe {
         };
         let has_git_repo = find_git_root(dir).is_some();
         let has_gitignore = dir.join(".gitignore").is_file();
+        let has_env = dir.join(".env").is_file();
 
         Self {
             has_cargo_toml,
             crate_name,
             has_git_repo,
             has_gitignore,
+            has_env,
         }
     }
 
@@ -88,27 +91,46 @@ fn find_git_root(dir: &Path) -> Option<PathBuf> {
 /// Parse `[package] name = "..."` from `<dir>/Cargo.toml` if present.
 pub fn detect_crate_name(dir: &Path) -> Option<String> {
     let content = fs::read_to_string(dir.join("Cargo.toml")).ok()?;
-    let mut in_package = false;
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            in_package = line == "[package]";
-            continue;
-        }
-        if !in_package {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("name") {
-            let rest = rest.trim_start();
-            if let Some(val) = rest.strip_prefix('=') {
-                let val = val.trim().trim_matches('"').trim_matches('\'');
-                if !val.is_empty() {
-                    return Some(val.to_string());
-                }
-            }
-        }
+    let table = toml::from_str::<toml::Table>(&content).ok()?;
+    let name = table.get("package")?.get("name")?.as_str()?;
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
     }
-    None
+}
+
+/// Validate that `name` is a valid Cargo package name and not a Rust keyword.
+pub fn validate_package_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("package name cannot be empty".to_string());
+    }
+    let mut chars = name.chars();
+    let first = chars.next().unwrap();
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err(format!(
+            "invalid package name '{name}': must start with an ASCII letter or '_'"
+        ));
+    }
+    if let Some(bad) = chars.find(|c| !(c.is_ascii_alphanumeric() || *c == '-' || *c == '_')) {
+        return Err(format!(
+            "invalid package name '{name}': unexpected character '{bad}' (use ASCII letters, digits, '-' or '_')"
+        ));
+    }
+    const RUST_KEYWORDS: &[&str] = &[
+        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+        "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+        "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait",
+        "true", "type", "unsafe", "use", "where", "while", "abstract", "become", "box", "do",
+        "final", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
+        "gen",
+    ];
+    if RUST_KEYWORDS.contains(&name) {
+        return Err(format!(
+            "invalid package name '{name}': '{name}' is a Rust keyword"
+        ));
+    }
+    Ok(())
 }
 
 /// Derive a valid Cargo package name from a directory path's basename.

@@ -67,6 +67,10 @@ pub fn render_new_files(
     ]
 }
 
+fn toml_string(value: &str) -> String {
+    toml::Value::String(value.to_string()).to_string()
+}
+
 pub fn render_cargo_toml(
     project_name: &str,
     cfg: &ProjectConfig,
@@ -81,16 +85,16 @@ pub fn render_cargo_toml(
 
     let mut out = String::new();
     out.push_str("[package]\n");
-    out.push_str(&format!("name = \"{project_name}\"\n"));
+    out.push_str(&format!("name = {}\n", toml_string(project_name)));
     out.push_str("version = \"0.1.0\"\n");
     out.push_str("edition = \"2021\"\n\n");
     out.push_str("[dependencies]\n");
 
     match authkestra_path {
         Some(path) => {
+            let encoded = toml_string(&path.display().to_string());
             out.push_str(&format!(
-                "authkestra = {{ path = \"{}\", features = [{features}] }}\n",
-                path.display()
+                "authkestra = {{ path = {encoded}, features = [{features}] }}\n"
             ));
         }
         None => {
@@ -105,9 +109,9 @@ pub fn render_cargo_toml(
             match authkestra_path {
                 Some(path) => {
                     let sqlx_path = path.parent().unwrap_or(path).join("authkestra-store-sqlx");
+                    let encoded = toml_string(&sqlx_path.display().to_string());
                     out.push_str(&format!(
-                        "authkestra-store-sqlx = {{ path = \"{}\", features = [\"{driver}\"] }}\n",
-                        sqlx_path.display()
+                        "authkestra-store-sqlx = {{ path = {encoded}, features = [\"{driver}\"] }}\n"
                     ));
                 }
                 None => {
@@ -337,9 +341,9 @@ struct PlaceholderCredentialStore;\n\
 \n\
 #[authkestra::core::async_trait]\n\
 impl CredentialStore for PlaceholderCredentialStore {\n\
-    async fn get_credentials(&self, _user_id: &str, _cred_type: &str) -> Result<Vec<serde_json::Value>, authkestra::core::AuthError> { Ok(vec![]) }\n\
-    async fn save_credential(&self, _user_id: &str, _cred_type: &str, _data: serde_json::Value) -> Result<(), authkestra::core::AuthError> { Ok(()) }\n\
-    async fn update_credential(&self, _credential_id: &str, _data: serde_json::Value) -> Result<(), authkestra::core::AuthError> { Ok(()) }\n\
+    async fn get_credentials(&self, _user_id: &str, _cred_type: &str) -> Result<Vec<serde_json::Value>, authkestra::core::AuthError> { Err(authkestra::core::AuthError::Unsupported) }\n\
+    async fn save_credential(&self, _user_id: &str, _cred_type: &str, _data: serde_json::Value) -> Result<(), authkestra::core::AuthError> { Err(authkestra::core::AuthError::Unsupported) }\n\
+    async fn update_credential(&self, _credential_id: &str, _data: serde_json::Value) -> Result<(), authkestra::core::AuthError> { Err(authkestra::core::AuthError::Unsupported) }\n\
     async fn delete_credential(&self, _user_id: &str, _cred_type: &str, _credential_id: &str) -> Result<bool, authkestra::core::AuthError> { Err(authkestra::core::AuthError::Unsupported) }\n\
     async fn delete_credentials(&self, _user_id: &str, _cred_type: &str) -> Result<u64, authkestra::core::AuthError> { Err(authkestra::core::AuthError::Unsupported) }\n\
 }\n\n",
@@ -394,6 +398,7 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             }
             if cfg.has_sql_credential_method() {
                 out.push_str("    let cred_store = SqlxCredentialStore::<sqlx::Postgres>::new(pool.clone());\n");
+                out.push_str("    cred_store.migrate().await?;\n");
             }
         }
         StoreBackend::Sqlite => {
@@ -412,6 +417,7 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             }
             if cfg.has_sql_credential_method() {
                 out.push_str("    let cred_store = SqlxCredentialStore::<sqlx::Sqlite>::new(pool.clone());\n");
+                out.push_str("    cred_store.migrate().await?;\n");
             }
         }
         StoreBackend::Mysql => {
@@ -432,6 +438,7 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
                 out.push_str(
                     "    let cred_store = SqlxCredentialStore::<sqlx::MySql>::new(pool.clone());\n",
                 );
+                out.push_str("    cred_store.migrate().await?;\n");
             }
         }
     }
@@ -504,7 +511,7 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
 
     if cfg.mode.has_sessions() {
         out.push_str(
-            "    let secure_cookies = std::env::var(\"AUTHKESTRA_SECURE_COOKIES\").map(|v| v == \"true\").unwrap_or(false);\n",
+            "    let secure_cookies = std::env::var(\"AUTHKESTRA_SECURE_COOKIES\").map(|v| v != \"false\").unwrap_or(true);\n",
         );
         out.push_str(
             "    let builder = builder.session_store(session_store).session_config(SessionConfig {\n\
@@ -517,7 +524,10 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
     if cfg.mode.has_tokens() {
         out.push_str(
             "    let token_secret = std::env::var(\"AUTHKESTRA_TOKEN_SECRET\")\n\
-             \x20       .expect(\"AUTHKESTRA_TOKEN_SECRET must be set (>= 32 bytes)\");\n",
+             \x20       .expect(\"AUTHKESTRA_TOKEN_SECRET must be set (>= 32 bytes)\");\n\
+             \x20   if token_secret.trim().is_empty() || token_secret == \"replace-with-at-least-32-random-bytes\" {\n\
+             \x20       return Err(\"AUTHKESTRA_TOKEN_SECRET must be replaced with a real secret (>= 32 random bytes)\".into());\n\
+             \x20   }\n",
         );
         out.push_str("    let builder = builder.jwt_secret(token_secret.as_bytes())?;\n");
     }
@@ -536,6 +546,9 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
              \x20       McpSecurityTier::Public,\n\
              \x20       |_args, _ctx: ToolContext| async move { Ok(ToolCallResult::text(\"pong\")) },\n\
              \x20   );\n\
+             \x20   // Example fail-closed HumanApproved tool: requires middleware on /mcp and /mcp/approve\n\
+             \x20   // that populates verified caller Identity/AuthSession and fresh step-up approver evidence\n\
+             \x20   // into request extensions before this tool can start or complete.\n\
              \x20   let sensitive = ToolDefinition::new(\n\
              \x20       \"execute_action\",\n\
              \x20       serde_json::json!({ \"type\": \"object\", \"properties\": { \"target\": { \"type\": \"string\" } }, \"required\": [\"target\"] }),\n\
@@ -572,8 +585,37 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
         );
     }
 
-    // Optional OP config helper
+    // Optional OP store and config helpers
     if cfg.has_cap(Capability::Op) {
+        if cfg.store.is_sql() {
+            let (db_env, pool_expr, db_marker) = match cfg.store {
+                StoreBackend::Postgres => (
+                    "    let db_url = std::env::var(\"DATABASE_URL\").expect(\"DATABASE_URL must be set\");\n",
+                    "    let pool = sqlx::postgres::PgPoolOptions::new().max_connections(5).connect(&db_url).await?;\n",
+                    "sqlx::Postgres",
+                ),
+                StoreBackend::Sqlite => (
+                    "    let db_url = std::env::var(\"DATABASE_URL\").unwrap_or_else(|_| \"sqlite://./authkestra.db?mode=rwc\".into());\n",
+                    "    let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(5).connect(&db_url).await?;\n",
+                    "sqlx::Sqlite",
+                ),
+                StoreBackend::Mysql => (
+                    "    let db_url = std::env::var(\"DATABASE_URL\").expect(\"DATABASE_URL must be set\");\n",
+                    "    let pool = sqlx::mysql::MySqlPoolOptions::new().max_connections(5).connect(&db_url).await?;\n",
+                    "sqlx::MySql",
+                ),
+                StoreBackend::Memory | StoreBackend::Redis => unreachable!(),
+            };
+            out.push_str("\npub async fn build_op_store() -> Result<Arc<dyn authkestra::op::CloneableOpStore>, Box<dyn std::error::Error>> {\n");
+            out.push_str(db_env);
+            out.push_str(pool_expr);
+            out.push_str(&format!(
+                "    let op_store = authkestra_store_sqlx::SqlxOpStore::<{db_marker}>::new(pool);\n\
+                 \x20   op_store.migrate().await?;\n\
+                 \x20   Ok(Arc::new(op_store))\n\
+                 }}\n"
+            ));
+        }
         out.push_str(
             "\npub fn build_op_config() -> OpConfig {\n\
              \x20   let issuer = std::env::var(\"AUTHKESTRA_OP_ISSUER\").unwrap_or_else(|_| \"http://localhost:3000\".into());\n\
@@ -605,7 +647,12 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
                 "    let app = Router::new()\n        .route(\"/api/me\", get(me))\n        .merge({auth_router})"
             ));
             if cfg.has_cap(Capability::Mcp) {
-                out.push_str("\n        .merge(mcp_axum_router::<AppState>(\"/mcp\"))");
+                out.push_str(
+                    "\n        // `ping` is Public. `execute_action` is a fail-closed HumanApproved example:\n\
+                     \x20       // attach auth/step-up middleware populating Identity/AuthSession extensions\n\
+                     \x20       // before calling protected MCP tools or /mcp/approve.\n\
+                     \x20       .merge(mcp_axum_router::<AppState>(\"/mcp\"))",
+                );
             }
             if cfg.has_cap(Capability::Ssf) {
                 out.push_str(
@@ -667,13 +714,14 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
 }
 
 fn render_sql_session_store(store: StoreBackend) -> String {
-    let (pool_ty, create_sql, load_sql, save_sql, del_sql) = match store {
+    let (pool_ty, create_sql, load_sql, save_sql, del_sql, del_expired_sql) = match store {
         StoreBackend::Postgres => (
             "sqlx::PgPool",
             "CREATE TABLE IF NOT EXISTS ak_sessions (id TEXT PRIMARY KEY, payload TEXT NOT NULL, expires_at BIGINT NOT NULL)",
             "SELECT payload FROM ak_sessions WHERE id = $1",
             "INSERT INTO ak_sessions (id, payload, expires_at) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at",
             "DELETE FROM ak_sessions WHERE id = $1",
+            "DELETE FROM ak_sessions WHERE id = $1 AND expires_at <= $2",
         ),
         StoreBackend::Sqlite => (
             "sqlx::SqlitePool",
@@ -681,6 +729,7 @@ fn render_sql_session_store(store: StoreBackend) -> String {
             "SELECT payload FROM ak_sessions WHERE id = ?",
             "INSERT INTO ak_sessions (id, payload, expires_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, expires_at = excluded.expires_at",
             "DELETE FROM ak_sessions WHERE id = ?",
+            "DELETE FROM ak_sessions WHERE id = ? AND expires_at <= ?",
         ),
         StoreBackend::Mysql => (
             "sqlx::MySqlPool",
@@ -688,6 +737,7 @@ fn render_sql_session_store(store: StoreBackend) -> String {
             "SELECT payload FROM ak_sessions WHERE id = ?",
             "INSERT INTO ak_sessions (id, payload, expires_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload), expires_at = VALUES(expires_at)",
             "DELETE FROM ak_sessions WHERE id = ?",
+            "DELETE FROM ak_sessions WHERE id = ? AND expires_at <= ?",
         ),
         StoreBackend::Memory | StoreBackend::Redis => unreachable!(),
     };
@@ -721,7 +771,11 @@ fn render_sql_session_store(store: StoreBackend) -> String {
          \x20       let session: authkestra::core::Session = serde_json::from_str(&payload)\n\
          \x20           .map_err(|e| authkestra::core::AuthError::Session(e.to_string()))?;\n\
          \x20       if session.expires_at <= chrono::Utc::now() {{\n\
-         \x20           let _ = self.delete_session(id).await;\n\
+         \x20           let _ = sqlx::query(\"{del_expired_sql}\")\n\
+         \x20               .bind(id)\n\
+         \x20               .bind(chrono::Utc::now().timestamp())\n\
+         \x20               .execute(&self.pool)\n\
+         \x20               .await;\n\
          \x20           return Ok(None);\n\
          \x20       }}\n\
          \x20       Ok(Some(session))\n\
@@ -764,20 +818,34 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
             out.push_str("    dotenvy::dotenv().ok();\n");
             out.push_str("    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| \"info,authkestra=debug\".into())).init();\n\n");
             out.push_str("    let engine = auth::build_engine().await?;\n");
+            let mut state_fields = vec!["auth: engine"];
             if cfg.has_cap(Capability::Mcp) {
                 out.push_str("    let mcp = auth::build_mcp_router();\n");
-                out.push_str("    let state = auth::AppState { auth: engine, mcp };\n");
-            } else {
-                out.push_str("    let state = auth::AppState { auth: engine };\n");
+                state_fields.push("mcp");
             }
+            if cfg.has_cap(Capability::Op) && cfg.store.is_sql() {
+                out.push_str("    let op_store = auth::build_op_store().await?;\n");
+                out.push_str("    let op_config = auth::build_op_config();\n");
+                state_fields.push("op_store");
+                state_fields.push("op_config");
+            }
+            out.push_str(&format!(
+                "    let state = auth::AppState {{ {} }};\n",
+                state_fields.join(", ")
+            ));
             out.push_str("    let app = auth::build_router(state);\n");
+            out.push_str(
+                "    let host = std::env::var(\"HOST\").unwrap_or_else(|_| \"127.0.0.1\".into());\n",
+            );
             out.push_str(
                 "    let port: u16 = std::env::var(\"PORT\").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);\n",
             );
             out.push_str(
-                "    let listener = tokio::net::TcpListener::bind((\"0.0.0.0\", port)).await?;\n",
+                "    let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;\n",
             );
-            out.push_str("    tracing::info!(%port, \"listening on http://localhost:{port}\");\n");
+            out.push_str(
+                "    tracing::info!(%host, %port, \"listening on http://{host}:{port}\");\n",
+            );
             out.push_str("    axum::serve(listener, app).await?;\n");
             out.push_str("    Ok(())\n}\n");
         }
@@ -800,16 +868,30 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
             out.push_str("    dotenvy::dotenv().ok();\n");
             out.push_str("    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| \"info,authkestra=debug\".into())).init();\n\n");
             out.push_str("    let engine = auth::build_engine().await.expect(\"failed to build authkestra engine\");\n");
+            let mut state_fields = vec!["auth: engine"];
             if cfg.has_cap(Capability::Mcp) {
                 out.push_str("    let mcp = auth::build_mcp_router();\n");
-                out.push_str("    let state = auth::AppState { auth: engine, mcp };\n");
-            } else {
-                out.push_str("    let state = auth::AppState { auth: engine };\n");
+                state_fields.push("mcp");
             }
+            if cfg.has_cap(Capability::Op) && cfg.store.is_sql() {
+                out.push_str("    let op_store = auth::build_op_store().await.expect(\"failed to build authkestra op store\");\n");
+                out.push_str("    let op_config = auth::build_op_config();\n");
+                state_fields.push("op_store");
+                state_fields.push("op_config");
+            }
+            out.push_str(&format!(
+                "    let state = auth::AppState {{ {} }};\n",
+                state_fields.join(", ")
+            ));
+            out.push_str(
+                "    let host = std::env::var(\"HOST\").unwrap_or_else(|_| \"127.0.0.1\".into());\n",
+            );
             out.push_str(
                 "    let port: u16 = std::env::var(\"PORT\").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);\n",
             );
-            out.push_str("    tracing::info!(%port, \"listening on http://localhost:{port}\");\n");
+            out.push_str(
+                "    tracing::info!(%host, %port, \"listening on http://{host}:{port}\");\n",
+            );
             out.push_str("    HttpServer::new(move || {\n");
             out.push_str("        let app_state = state.clone();\n");
             out.push_str("        let cfg_state = app_state.clone();\n");
@@ -823,9 +905,14 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
                 "            .service(app_state.auth.{scope_call})\n"
             ));
             if cfg.has_cap(Capability::Mcp) {
-                out.push_str("            .service(mcp_actix_scope(\"/mcp\"))\n");
+                out.push_str(
+                    "            // `ping` is Public. `execute_action` is a fail-closed HumanApproved example:\n\
+                     \x20           // attach auth/step-up middleware populating Identity/AuthSession extensions\n\
+                     \x20           // before calling protected MCP tools or /mcp/approve.\n\
+                     \x20           .service(mcp_actix_scope(\"/mcp\"))\n",
+                );
             }
-            out.push_str("    })\n    .bind((\"0.0.0.0\", port))?\n    .run()\n    .await\n}\n");
+            out.push_str("    })\n    .bind((host.as_str(), port))?\n    .run()\n    .await\n}\n");
         }
         Framework::None => {
             out.push_str(
@@ -840,6 +927,12 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
             if cfg.has_cap(Capability::Mcp) {
                 out.push_str("    let _mcp = auth::build_mcp_router();\n");
             }
+            if cfg.has_cap(Capability::Op) {
+                if cfg.store.is_sql() {
+                    out.push_str("    let _op_store = auth::build_op_store().await?;\n");
+                }
+                out.push_str("    let _op_config = auth::build_op_config();\n");
+            }
             out.push_str("    tracing::info!(\"Authkestra engine initialized\");\n");
             out.push_str("    Ok(())\n}\n");
         }
@@ -849,7 +942,12 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
 }
 
 pub fn render_env_example(cfg: &ProjectConfig) -> String {
-    let mut out = String::from("# Generated by `ak` — copy to .env and fill in real values.\n");
+    let mut out = String::from(
+        "# Generated by `ak` — copy to .env (if it does not exist yet) and fill in real values.\n",
+    );
+    if cfg.mode.has_sessions() {
+        out.push_str("# AUTHKESTRA_SECURE_COOKIES=false is for local loopback HTTP dev only; set true behind HTTPS.\n");
+    }
     for (k, v) in cfg.env_vars() {
         out.push_str(&format!("{k}={v}\n"));
     }
@@ -862,7 +960,7 @@ pub fn render_readme(project_name: &str, cfg: &ProjectConfig) -> String {
          Scaffolded with `ak`:\n\n\
          ```sh\n{}\n```\n\n\
          ## Next steps\n\n\
-         1. Copy `.env.example` to `.env` and fill in your credentials.\n\
+         1. If `.env` does not exist yet, copy `.env.example` to `.env` (otherwise merge new keys into your existing `.env`) and replace all placeholder secrets/credentials.\n\
          2. Run `cargo run`.\n\n\
          ## Cargo dependencies\n\n\
          ```sh\n{}\n```\n",

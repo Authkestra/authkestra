@@ -94,9 +94,10 @@ fn use_color() -> bool {
 
 fn term_width() -> usize {
     terminal::size()
+        .ok()
         .map(|(w, _)| w as usize)
+        .filter(|&w| w > 0)
         .unwrap_or(80)
-        .max(40)
 }
 
 fn write_styled<W: Write>(
@@ -180,7 +181,12 @@ fn print_collapsed<W: Write>(
 ) -> io::Result<()> {
     let nl = if raw_mode { "\r\n" } else { "\n" };
     let prefix_len = 3 + recap.chars().count() + 3; // "◇  " + recap + " · "
-    let avail = width.saturating_sub(prefix_len + 1);
+    if width <= prefix_len {
+        let full = truncate_to_width(&format_collapsed_line(recap, value), width);
+        write!(out, "{full}{nl}")?;
+        return out.flush();
+    }
+    let avail = width - prefix_len;
     let trimmed = truncate_to_width(value, avail);
     write_styled(out, "◇", Some(COLOR_EMERALD), None, false, color)?;
     write!(out, "  ")?;
@@ -189,6 +195,63 @@ fn print_collapsed<W: Write>(
     write_styled(out, &trimmed, Some(COLOR_MUTED), None, false, color)?;
     write!(out, "{nl}")?;
     out.flush()
+}
+
+/// Format a collapsed summary line strictly fitting within `width` columns.
+pub fn format_collapsed_fitted(recap: &str, value: &str, width: usize) -> String {
+    let mut buf = Vec::new();
+    let _ = print_collapsed(&mut buf, recap, value, false, false, width);
+    String::from_utf8_lossy(&buf)
+        .trim_end_matches('\n')
+        .to_string()
+}
+
+/// Format a question header line strictly fitting within `width` columns.
+pub fn format_question_line(title: &str, step: usize, total: usize, width: usize) -> String {
+    let body = format!("{title} [{step}/{total}]");
+    if width <= 3 {
+        truncate_to_width(&format!("◆  {body}"), width)
+    } else {
+        format!("◆  {}", truncate_to_width(&body, width - 3))
+    }
+}
+
+/// Format a rail-prefixed status/footer/warning line strictly fitting within `width` columns.
+pub fn format_rail_line(prefix_glyph: &str, text: &str, width: usize) -> String {
+    if width <= 3 {
+        truncate_to_width(&format!("{prefix_glyph}  {text}"), width)
+    } else {
+        format!("{prefix_glyph}  {}", truncate_to_width(text, width - 3))
+    }
+}
+
+/// Format a single option row strictly fitting within `width` columns.
+pub fn format_option_row_fitted(
+    marker: &str,
+    label: &str,
+    hint: &str,
+    label_col_w: usize,
+    width: usize,
+) -> String {
+    let mut buf = Vec::new();
+    let _ = render_option_row(
+        &mut buf,
+        RowState {
+            focused: false,
+            marker,
+            marker_color: COLOR_HINT,
+            label,
+            hint,
+        },
+        RowLayout {
+            label_col_w,
+            width,
+            color: false,
+        },
+    );
+    String::from_utf8_lossy(&buf)
+        .trim_end_matches("\r\n")
+        .to_string()
 }
 
 pub fn print_intro<W: Write>(out: &mut W, subtitle: &str) -> io::Result<()> {
@@ -324,7 +387,7 @@ pub fn print_outro_new<W: Write>(
     write!(out, "  ")?;
     write_styled(
         out,
-        &format!("Done. Next: cd {name} && cp .env.example .env && cargo run"),
+        out_next_line(name).as_str(),
         Some(COLOR_MUTED),
         None,
         false,
@@ -332,6 +395,10 @@ pub fn print_outro_new<W: Write>(
     )?;
     writeln!(out)?;
     out.flush()
+}
+
+fn out_next_line(name: &str) -> String {
+    format!("Done. Next: cd {name} && cp -n .env.example .env # fill in secrets, then: cargo run")
 }
 
 pub fn print_outro_add<W: Write>(out: &mut W, plan: &AddPlan) -> io::Result<()> {
@@ -435,13 +502,18 @@ fn render_option_row<W: Write>(
         color,
     } = layout;
     let rail_color = if focused { COLOR_RUST } else { COLOR_RAIL };
+    if width <= 5 {
+        let compact = truncate_to_width(&format!("│ {marker}"), width);
+        write_styled(out, &compact, Some(rail_color), None, focused, color)?;
+        return write!(out, "\r\n");
+    }
     write_styled(out, "│", Some(rail_color), None, false, color)?;
     write!(out, "  ")?;
     write_styled(out, marker, Some(marker_color), None, focused, color)?;
     write!(out, " ")?;
 
     // Prefix width: "│  " (3) + marker (1) + " " (1) = 5
-    let max_label_w = width.saturating_sub(7);
+    let max_label_w = width.saturating_sub(5);
     let col_w = label_col_w.min(max_label_w);
     let disp_label = truncate_to_width(label, col_w);
     let pad = col_w.saturating_sub(disp_label.chars().count());
@@ -456,7 +528,7 @@ fn render_option_row<W: Write>(
     )?;
 
     let used = 5 + col_w;
-    let hint_budget = width.saturating_sub(used + 3);
+    let hint_budget = width.saturating_sub(used + 2);
     if !hint.is_empty() && hint_budget >= 6 {
         write!(out, "{:pad$}  ", "")?;
         let disp_hint = truncate_to_width(hint, hint_budget);
@@ -512,32 +584,31 @@ fn select_step<T: Copy>(
         lines += 1;
 
         // Question line
-        write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
-        write!(out, "  ")?;
-        write_styled(out, title, Some(COLOR_TEXT), None, true, color)?;
-        write_styled(
-            out,
-            &format!(" [{step}/{total}]"),
-            Some(COLOR_HINT),
-            None,
-            false,
-            color,
-        )?;
+        if width <= 3 {
+            let line = truncate_to_width(&format!("◆  {title} [{step}/{total}]"), width);
+            write_styled(out, &line, Some(COLOR_TEXT), None, true, color)?;
+        } else {
+            let body = truncate_to_width(&format!("{title} [{step}/{total}]"), width - 3);
+            let title_chars = title.chars().count();
+            let title_part: String = body.chars().take(title_chars).collect();
+            let step_part: String = body.chars().skip(title_chars).collect();
+            write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
+            write!(out, "  ")?;
+            write_styled(out, &title_part, Some(COLOR_TEXT), None, true, color)?;
+            if !step_part.is_empty() {
+                write_styled(out, &step_part, Some(COLOR_HINT), None, false, color)?;
+            }
+        }
         write!(out, "\r\n")?;
         lines += 1;
 
         // Options
         let (start, end) = viewport_window(options.len(), cursor, MAX_VISIBLE_ROWS);
         if start > 0 {
+            let more_text =
+                truncate_to_width(&format!("  ↑ {start} more"), width.saturating_sub(1));
             write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(
-                out,
-                &format!("  ↑ {start} more"),
-                Some(COLOR_HINT),
-                None,
-                false,
-                color,
-            )?;
+            write_styled(out, &more_text, Some(COLOR_HINT), None, false, color)?;
             write!(out, "\r\n")?;
             lines += 1;
         }
@@ -562,15 +633,12 @@ fn select_step<T: Copy>(
             lines += 1;
         }
         if end < options.len() {
-            write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(
-                out,
+            let more_text = truncate_to_width(
                 &format!("  ↓ {} more", options.len() - end),
-                Some(COLOR_HINT),
-                None,
-                false,
-                color,
-            )?;
+                width.saturating_sub(1),
+            );
+            write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
+            write_styled(out, &more_text, Some(COLOR_HINT), None, false, color)?;
             write!(out, "\r\n")?;
             lines += 1;
         }
@@ -581,10 +649,15 @@ fn select_step<T: Copy>(
         } else {
             "↑↓ move · Enter select · Esc cancel"
         };
-        let foot_disp = truncate_to_width(foot, width.saturating_sub(4));
-        write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-        write!(out, "  ")?;
-        write_styled(out, &foot_disp, Some(COLOR_HINT), None, false, color)?;
+        if width <= 3 {
+            let line = truncate_to_width(&format!("└  {foot}"), width);
+            write_styled(out, &line, Some(COLOR_HINT), None, false, color)?;
+        } else {
+            let foot_disp = truncate_to_width(foot, width - 3);
+            write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
+            write!(out, "  ")?;
+            write_styled(out, &foot_disp, Some(COLOR_HINT), None, false, color)?;
+        }
         write!(out, "\r\n")?;
         lines += 1;
 
@@ -712,31 +785,30 @@ fn multi_select_step<T: Copy>(
         lines += 1;
 
         // Question line
-        write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
-        write!(out, "  ")?;
-        write_styled(out, title, Some(COLOR_TEXT), None, true, color)?;
-        write_styled(
-            out,
-            &format!(" [{step}/{total}]"),
-            Some(COLOR_HINT),
-            None,
-            false,
-            color,
-        )?;
+        if width <= 3 {
+            let line = truncate_to_width(&format!("◆  {title} [{step}/{total}]"), width);
+            write_styled(out, &line, Some(COLOR_TEXT), None, true, color)?;
+        } else {
+            let body = truncate_to_width(&format!("{title} [{step}/{total}]"), width - 3);
+            let title_chars = title.chars().count();
+            let title_part: String = body.chars().take(title_chars).collect();
+            let step_part: String = body.chars().skip(title_chars).collect();
+            write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
+            write!(out, "  ")?;
+            write_styled(out, &title_part, Some(COLOR_TEXT), None, true, color)?;
+            if !step_part.is_empty() {
+                write_styled(out, &step_part, Some(COLOR_HINT), None, false, color)?;
+            }
+        }
         write!(out, "\r\n")?;
         lines += 1;
 
         let (start, end) = viewport_window(options.len(), cursor, MAX_VISIBLE_ROWS);
         if start > 0 {
+            let more_text =
+                truncate_to_width(&format!("  ↑ {start} more"), width.saturating_sub(1));
             write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(
-                out,
-                &format!("  ↑ {start} more"),
-                Some(COLOR_HINT),
-                None,
-                false,
-                color,
-            )?;
+            write_styled(out, &more_text, Some(COLOR_HINT), None, false, color)?;
             write!(out, "\r\n")?;
             lines += 1;
         }
@@ -762,30 +834,32 @@ fn multi_select_step<T: Copy>(
             lines += 1;
         }
         if end < options.len() {
-            write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(
-                out,
+            let more_text = truncate_to_width(
                 &format!("  ↓ {} more", options.len() - end),
-                Some(COLOR_HINT),
-                None,
-                false,
-                color,
-            )?;
+                width.saturating_sub(1),
+            );
+            write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
+            write_styled(out, &more_text, Some(COLOR_HINT), None, false, color)?;
             write!(out, "\r\n")?;
             lines += 1;
         }
 
         if let Some(msg) = warning {
-            write_styled(out, "│", Some(COLOR_WARN), None, false, color)?;
-            write!(out, "  ")?;
-            write_styled(
-                out,
-                &truncate_to_width(msg, width.saturating_sub(4)),
-                Some(COLOR_WARN),
-                None,
-                false,
-                color,
-            )?;
+            if width <= 3 {
+                let line = truncate_to_width(&format!("│  {msg}"), width);
+                write_styled(out, &line, Some(COLOR_WARN), None, false, color)?;
+            } else {
+                write_styled(out, "│", Some(COLOR_WARN), None, false, color)?;
+                write!(out, "  ")?;
+                write_styled(
+                    out,
+                    &truncate_to_width(msg, width - 3),
+                    Some(COLOR_WARN),
+                    None,
+                    false,
+                    color,
+                )?;
+            }
             write!(out, "\r\n")?;
             lines += 1;
         }
@@ -795,10 +869,15 @@ fn multi_select_step<T: Copy>(
         } else {
             "↑↓ move · Space toggle · a all · Enter confirm · Esc cancel"
         };
-        let foot_disp = truncate_to_width(foot, width.saturating_sub(4));
-        write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-        write!(out, "  ")?;
-        write_styled(out, &foot_disp, Some(COLOR_HINT), None, false, color)?;
+        if width <= 3 {
+            let line = truncate_to_width(&format!("└  {foot}"), width);
+            write_styled(out, &line, Some(COLOR_HINT), None, false, color)?;
+        } else {
+            let foot_disp = truncate_to_width(foot, width - 3);
+            write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
+            write!(out, "  ")?;
+            write_styled(out, &foot_disp, Some(COLOR_HINT), None, false, color)?;
+        }
         write!(out, "\r\n")?;
         lines += 1;
 

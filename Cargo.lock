@@ -635,6 +635,7 @@ dependencies = [
  "crossterm",
  "owo-colors",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
