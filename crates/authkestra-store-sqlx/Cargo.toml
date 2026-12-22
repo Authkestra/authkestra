@@ -13,6 +13,8 @@ readme.workspace = true
 [dependencies]
 authkestra-op = { workspace = true, default-features = false }
 authkestra-engine = { workspace = true, default-features = false }
+authkestra-devsig = { workspace = true, default-features = false, optional = true }
+sha2 = { workspace = true, optional = true }
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 serde_json = "1.0"
@@ -24,6 +26,7 @@ default = ["rustls-aws-lc-rs"]
 postgres = ["sqlx/postgres"]
 sqlite = ["sqlx/sqlite"]
 mysql = ["sqlx/mysql"]
+devsig = ["dep:authkestra-devsig", "dep:sha2"]
 
 # TLS backend, forwarded to authkestra-engine/authkestra-op. See
 # authkestra-engine's documentation for the `rustls-no-provider` contract.
@@ -40,5 +43,5 @@ tokio = { version = "1.0", features = ["full"] }
 # — the collision that motivated moving `SqlxOpStore` off `sqlx::migrate!`
 # entirely in favor of introspection-guarded ALTERs.
 sqlx = { version = "0.8", features = ["migrate"] }
-testcontainers = "0.27.3"
-testcontainers-modules = { version = "0.15.0", features = ["postgres", "mysql"] }
+testcontainers = "0.29.2"
+testcontainers-modules = { version = "0.16.0", features = ["postgres", "mysql"] }
