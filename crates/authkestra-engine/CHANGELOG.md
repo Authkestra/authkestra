@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.3](https://github.com/Authkestra/authkestra/compare/authkestra-engine-v0.16.2...authkestra-engine-v0.16.3) - 2026-12-22
+
+### Added
+
+- *(cli)* add ak interactive project scaffolder and feature configurator ([#467](https://github.com/Authkestra/authkestra/pull/467))
+
 ## [0.16.2](https://github.com/Authkestra/authkestra/compare/authkestra-engine-v0.16.1...authkestra-engine-v0.16.2) - 2026-12-22
 
 ### Fixed
