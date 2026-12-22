@@ -68,8 +68,8 @@ argon2 = { version = "0.6.0", features = ["password-hash"] }
 # Used by redis_store.rs's real-Redis replay-protection integration test.
 # Postgres/MySQL/SQLite went to authkestra-store-sqlx with SqlxOpStore
 # itself (authkestra#289).
-testcontainers = "0.27.3"
-testcontainers-modules = { version = "0.15.0", features = ["redis"] }
+testcontainers = "0.29.2"
+testcontainers-modules = { version = "0.16.0", features = ["redis"] }
 # Test-only: generating real EC P-256 keypairs and signing enrolment
 # challenges with them, to exercise the attestation ceremony end-to-end
 # rather than mocking the crypto away. Already present in the dependency

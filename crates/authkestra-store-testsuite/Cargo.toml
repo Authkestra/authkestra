@@ -50,8 +50,8 @@ authkestra-engine = { workspace = true, default-features = true, features = [
     "totp",
 ] }
 authkestra-op = { workspace = true, default-features = true, features = ["redis"] }
-testcontainers = "0.27.3"
-testcontainers-modules = { version = "0.15.0", features = ["redis", "postgres", "mysql"] }
+testcontainers = "0.29.2"
+testcontainers-modules = { version = "0.16.0", features = ["redis", "postgres", "mysql"] }
 # Deliberately path-only, no version (not `workspace = true`, which would
 # inherit one): a dev-dependency *with* a version isn't stripped from the
 # published manifest, so `cargo package` needs it already on crates.io.
