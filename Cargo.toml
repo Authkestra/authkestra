@@ -19,6 +19,7 @@ members = [
     "crates/authkestra-policy",
     "crates/authkestra-ssf",
     "crates/authkestra-mcp",
+    "crates/authkestra-cli",
 ]
 
 [workspace.package]
