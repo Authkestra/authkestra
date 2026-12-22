@@ -38,16 +38,14 @@ pub fn write_files(
             .join(", ");
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("refusing to overwrite existing file(s): {list}. Re-run with --force to overwrite."),
+            format!(
+                "refusing to overwrite existing file(s): {list}. Re-run with --force to overwrite."
+            ),
         ));
     }
 
     let mut written = Vec::new();
-    let skipped = if dry_run {
-        conflicts
-    } else {
-        Vec::new()
-    };
+    let skipped = if dry_run { conflicts } else { Vec::new() };
 
     for file in files {
         let dest = base_dir.join(&file.path);

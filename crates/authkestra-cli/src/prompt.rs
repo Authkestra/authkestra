@@ -213,7 +213,10 @@ pub fn prompt_config<R: BufRead, W: Write>(
         "Capabilities",
         &[
             ("MCP tool guard (authkestra-mcp)", Capability::Mcp),
-            ("Cedar policy engine (authkestra-policy)", Capability::Policy),
+            (
+                "Cedar policy engine (authkestra-policy)",
+                Capability::Policy,
+            ),
             ("OpenID Provider (authkestra-op)", Capability::Op),
             ("SSF / CAEP receiver (authkestra-ssf)", Capability::Ssf),
             ("Device signatures (authkestra-devsig)", Capability::Devsig),
@@ -286,7 +289,13 @@ pub fn prompt_add<R: BufRead, W: Write>(
 
     print_step(writer, 1, 2, "What do you want to add?")?;
     for (idx, target) in OPTIONS.iter().enumerate() {
-        writeln!(writer, "  {:>2}) {} ({})", idx + 1, target.label(), target.as_str())?;
+        writeln!(
+            writer,
+            "  {:>2}) {} ({})",
+            idx + 1,
+            target.label(),
+            target.as_str()
+        )?;
     }
 
     let items = loop {

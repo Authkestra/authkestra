@@ -3,22 +3,56 @@ use crate::config::{AuthMethod, AuthMode, Capability, Framework, ProjectConfig, 
 pub use crate::probe::detect_crate_name;
 use crossterm::cursor::{Hide, MoveToColumn, MoveUp, Show};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use crossterm::style::{Attribute, Color, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor};
-use crossterm::terminal::{self, Clear, ClearType};
 use crossterm::queue;
+use crossterm::style::{
+    Attribute, Color, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
+};
+use crossterm::terminal::{self, Clear, ClearType};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
 const MAX_VISIBLE_ROWS: usize = 8;
 
-const COLOR_BADGE_BG: Color = Color::Rgb { r: 232, g: 93, b: 47 }; // #e85d2f
-const COLOR_RUST: Color = Color::Rgb { r: 244, g: 132, b: 95 }; // #f4845f
-const COLOR_EMERALD: Color = Color::Rgb { r: 52, g: 211, b: 153 }; // #34d399
-const COLOR_RAIL: Color = Color::Rgb { r: 82, g: 82, b: 91 }; // #52525b
-const COLOR_MUTED: Color = Color::Rgb { r: 161, g: 161, b: 170 }; // #a1a1aa
-const COLOR_HINT: Color = Color::Rgb { r: 113, g: 113, b: 122 }; // #71717a
-const COLOR_TEXT: Color = Color::Rgb { r: 250, g: 250, b: 250 }; // #fafafa
-const COLOR_WARN: Color = Color::Rgb { r: 250, g: 204, b: 21 }; // #facc15
+const COLOR_BADGE_BG: Color = Color::Rgb {
+    r: 232,
+    g: 93,
+    b: 47,
+}; // #e85d2f
+const COLOR_RUST: Color = Color::Rgb {
+    r: 244,
+    g: 132,
+    b: 95,
+}; // #f4845f
+const COLOR_EMERALD: Color = Color::Rgb {
+    r: 52,
+    g: 211,
+    b: 153,
+}; // #34d399
+const COLOR_RAIL: Color = Color::Rgb {
+    r: 82,
+    g: 82,
+    b: 91,
+}; // #52525b
+const COLOR_MUTED: Color = Color::Rgb {
+    r: 161,
+    g: 161,
+    b: 170,
+}; // #a1a1aa
+const COLOR_HINT: Color = Color::Rgb {
+    r: 113,
+    g: 113,
+    b: 122,
+}; // #71717a
+const COLOR_TEXT: Color = Color::Rgb {
+    r: 250,
+    g: 250,
+    b: 250,
+}; // #fafafa
+const COLOR_WARN: Color = Color::Rgb {
+    r: 250,
+    g: 204,
+    b: 21,
+}; // #facc15
 
 #[derive(Clone, Copy, Debug)]
 struct SelectOption<T: Copy> {
@@ -59,7 +93,10 @@ fn use_color() -> bool {
 }
 
 fn term_width() -> usize {
-    terminal::size().map(|(w, _)| w as usize).unwrap_or(80).max(40)
+    terminal::size()
+        .map(|(w, _)| w as usize)
+        .unwrap_or(80)
+        .max(40)
 }
 
 fn write_styled<W: Write>(
@@ -167,7 +204,14 @@ pub fn print_intro<W: Write>(out: &mut W, subtitle: &str) -> io::Result<()> {
         color,
     )?;
     write!(out, " ")?;
-    write_styled(out, "assisted project setup", Some(COLOR_TEXT), None, true, color)?;
+    write_styled(
+        out,
+        "assisted project setup",
+        Some(COLOR_TEXT),
+        None,
+        true,
+        color,
+    )?;
     writeln!(out)?;
     write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
     write!(out, "  ")?;
@@ -192,7 +236,11 @@ pub fn print_outro_wizard<W: Write>(
     let color = use_color();
     write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
     writeln!(out)?;
-    let verb = if dry_run { "Dry run — would write" } else { "Wrote" };
+    let verb = if dry_run {
+        "Dry run — would write"
+    } else {
+        "Wrote"
+    };
     for path in written {
         write_styled(out, "✔", Some(COLOR_EMERALD), None, true, color)?;
         write!(out, "  ")?;
@@ -254,7 +302,11 @@ pub fn print_outro_new<W: Write>(
     let color = use_color();
     write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
     writeln!(out)?;
-    let verb = if dry_run { "Dry run — would create" } else { "Created" };
+    let verb = if dry_run {
+        "Dry run — would create"
+    } else {
+        "Created"
+    };
     for path in written {
         write_styled(out, "✔", Some(COLOR_EMERALD), None, true, color)?;
         write!(out, "  ")?;
@@ -297,18 +349,39 @@ pub fn print_outro_add<W: Write>(out: &mut W, plan: &AddPlan) -> io::Result<()> 
         writeln!(out)?;
         write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
         write!(out, "  ")?;
-        write_styled(out, "Environment variables (.env):", Some(COLOR_MUTED), None, true, color)?;
+        write_styled(
+            out,
+            "Environment variables (.env):",
+            Some(COLOR_MUTED),
+            None,
+            true,
+            color,
+        )?;
         writeln!(out)?;
         for (k, v) in &plan.env_vars {
             write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
             write!(out, "    ")?;
-            write_styled(out, &format!("{k}={v}"), Some(COLOR_HINT), None, false, color)?;
+            write_styled(
+                out,
+                &format!("{k}={v}"),
+                Some(COLOR_HINT),
+                None,
+                false,
+                color,
+            )?;
             writeln!(out)?;
         }
     }
     write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
     write!(out, "  ")?;
-    write_styled(out, "Snippet to paste into src/auth.rs:", Some(COLOR_MUTED), None, false, color)?;
+    write_styled(
+        out,
+        "Snippet to paste into src/auth.rs:",
+        Some(COLOR_MUTED),
+        None,
+        false,
+        color,
+    )?;
     writeln!(out)?;
     writeln!(out, "\n{}", plan.snippet)?;
     out.flush()
@@ -318,17 +391,49 @@ fn cancelled_err() -> io::Error {
     io::Error::new(io::ErrorKind::Interrupted, "cancelled by user")
 }
 
-fn render_option_row<W: Write>(
-    out: &mut W,
-    focused: bool,
-    marker: &str,
-    marker_color: Color,
-    label: &str,
-    hint: &str,
+#[derive(Clone, Copy)]
+struct RowLayout {
     label_col_w: usize,
     width: usize,
     color: bool,
+}
+
+#[derive(Clone, Copy)]
+struct RowState<'a> {
+    focused: bool,
+    marker: &'a str,
+    marker_color: Color,
+    label: &'a str,
+    hint: &'a str,
+}
+
+#[derive(Clone, Copy)]
+struct StepHeader<'a> {
+    step: usize,
+    total: usize,
+    title: &'a str,
+    recap: &'a str,
+    can_back: bool,
+    color: bool,
+}
+
+fn render_option_row<W: Write>(
+    out: &mut W,
+    row: RowState<'_>,
+    layout: RowLayout,
 ) -> io::Result<()> {
+    let RowState {
+        focused,
+        marker,
+        marker_color,
+        label,
+        hint,
+    } = row;
+    let RowLayout {
+        label_col_w,
+        width,
+        color,
+    } = layout;
     let rail_color = if focused { COLOR_RUST } else { COLOR_RAIL };
     write_styled(out, "│", Some(rail_color), None, false, color)?;
     write!(out, "  ")?;
@@ -369,15 +474,18 @@ fn render_option_row<W: Write>(
 
 fn select_step<T: Copy>(
     out: &mut impl Write,
-    step: usize,
-    total: usize,
-    title: &str,
-    recap: &str,
+    header: StepHeader<'_>,
     options: &[SelectOption<T>],
     initial_cursor: usize,
-    can_back: bool,
-    color: bool,
 ) -> io::Result<StepOutcome<usize>> {
+    let StepHeader {
+        step,
+        total,
+        title,
+        recap,
+        can_back,
+        color,
+    } = header;
     let mut cursor = initial_cursor.min(options.len().saturating_sub(1));
     let mut rendered_lines: u16 = 0;
 
@@ -390,6 +498,11 @@ fn select_step<T: Copy>(
 
     loop {
         let width = term_width();
+        let layout = RowLayout {
+            label_col_w,
+            width,
+            color,
+        };
         clear_lines(out, rendered_lines)?;
         let mut lines: u16 = 0;
 
@@ -402,7 +515,14 @@ fn select_step<T: Copy>(
         write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
         write!(out, "  ")?;
         write_styled(out, title, Some(COLOR_TEXT), None, true, color)?;
-        write_styled(out, &format!(" [{step}/{total}]"), Some(COLOR_HINT), None, false, color)?;
+        write_styled(
+            out,
+            &format!(" [{step}/{total}]"),
+            Some(COLOR_HINT),
+            None,
+            false,
+            color,
+        )?;
         write!(out, "\r\n")?;
         lines += 1;
 
@@ -410,14 +530,35 @@ fn select_step<T: Copy>(
         let (start, end) = viewport_window(options.len(), cursor, MAX_VISIBLE_ROWS);
         if start > 0 {
             write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(out, &format!("  ↑ {start} more"), Some(COLOR_HINT), None, false, color)?;
+            write_styled(
+                out,
+                &format!("  ↑ {start} more"),
+                Some(COLOR_HINT),
+                None,
+                false,
+                color,
+            )?;
             write!(out, "\r\n")?;
             lines += 1;
         }
         for (idx, opt) in options.iter().enumerate().take(end).skip(start) {
             let focused = idx == cursor;
-            let (marker, mcol) = if focused { ("●", COLOR_RUST) } else { ("○", COLOR_HINT) };
-            render_option_row(out, focused, marker, mcol, opt.label, opt.hint, label_col_w, width, color)?;
+            let (marker, marker_color) = if focused {
+                ("●", COLOR_RUST)
+            } else {
+                ("○", COLOR_HINT)
+            };
+            render_option_row(
+                out,
+                RowState {
+                    focused,
+                    marker,
+                    marker_color,
+                    label: opt.label,
+                    hint: opt.hint,
+                },
+                layout,
+            )?;
             lines += 1;
         }
         if end < options.len() {
@@ -457,7 +598,14 @@ fn select_step<T: Copy>(
             if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                 clear_lines(out, rendered_lines)?;
                 write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-                write_styled(out, "  Cancelled.\r\n", Some(COLOR_MUTED), None, false, color)?;
+                write_styled(
+                    out,
+                    "  Cancelled.\r\n",
+                    Some(COLOR_MUTED),
+                    None,
+                    false,
+                    color,
+                )?;
                 out.flush()?;
                 return Err(cancelled_err());
             }
@@ -465,12 +613,23 @@ fn select_step<T: Copy>(
                 KeyCode::Esc => {
                     clear_lines(out, rendered_lines)?;
                     write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-                    write_styled(out, "  Cancelled.\r\n", Some(COLOR_MUTED), None, false, color)?;
+                    write_styled(
+                        out,
+                        "  Cancelled.\r\n",
+                        Some(COLOR_MUTED),
+                        None,
+                        false,
+                        color,
+                    )?;
                     out.flush()?;
                     return Err(cancelled_err());
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    cursor = if cursor == 0 { options.len() - 1 } else { cursor - 1 };
+                    cursor = if cursor == 0 {
+                        options.len() - 1
+                    } else {
+                        cursor - 1
+                    };
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     cursor = (cursor + 1) % options.len();
@@ -480,7 +639,14 @@ fn select_step<T: Copy>(
                     if idx < options.len() {
                         cursor = idx;
                         clear_lines(out, rendered_lines)?;
-                        print_collapsed(out, recap, options[cursor].label, color, true, term_width())?;
+                        print_collapsed(
+                            out,
+                            recap,
+                            options[cursor].label,
+                            color,
+                            true,
+                            term_width(),
+                        )?;
                         return Ok(StepOutcome::Confirm(cursor));
                     }
                 }
@@ -504,16 +670,19 @@ fn select_step<T: Copy>(
 
 fn multi_select_step<T: Copy>(
     out: &mut impl Write,
-    step: usize,
-    total: usize,
-    title: &str,
-    recap: &str,
+    header: StepHeader<'_>,
     options: &[SelectOption<T>],
     initial_selected: &[bool],
-    can_back: bool,
     require_one: bool,
-    color: bool,
 ) -> io::Result<StepOutcome<Vec<usize>>> {
+    let StepHeader {
+        step,
+        total,
+        title,
+        recap,
+        can_back,
+        color,
+    } = header;
     let mut selected = initial_selected.to_vec();
     selected.resize(options.len(), false);
     let mut cursor: usize = 0;
@@ -529,6 +698,11 @@ fn multi_select_step<T: Copy>(
 
     loop {
         let width = term_width();
+        let layout = RowLayout {
+            label_col_w,
+            width,
+            color,
+        };
         clear_lines(out, rendered_lines)?;
         let mut lines: u16 = 0;
 
@@ -541,26 +715,50 @@ fn multi_select_step<T: Copy>(
         write_styled(out, "◆", Some(COLOR_RUST), None, true, color)?;
         write!(out, "  ")?;
         write_styled(out, title, Some(COLOR_TEXT), None, true, color)?;
-        write_styled(out, &format!(" [{step}/{total}]"), Some(COLOR_HINT), None, false, color)?;
+        write_styled(
+            out,
+            &format!(" [{step}/{total}]"),
+            Some(COLOR_HINT),
+            None,
+            false,
+            color,
+        )?;
         write!(out, "\r\n")?;
         lines += 1;
 
         let (start, end) = viewport_window(options.len(), cursor, MAX_VISIBLE_ROWS);
         if start > 0 {
             write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
-            write_styled(out, &format!("  ↑ {start} more"), Some(COLOR_HINT), None, false, color)?;
+            write_styled(
+                out,
+                &format!("  ↑ {start} more"),
+                Some(COLOR_HINT),
+                None,
+                false,
+                color,
+            )?;
             write!(out, "\r\n")?;
             lines += 1;
         }
         for (idx, opt) in options.iter().enumerate().take(end).skip(start) {
             let focused = idx == cursor;
             let checked = selected[idx];
-            let (marker, mcol) = if checked {
+            let (marker, marker_color) = if checked {
                 ("◼", COLOR_EMERALD)
             } else {
                 ("◻", if focused { COLOR_TEXT } else { COLOR_HINT })
             };
-            render_option_row(out, focused, marker, mcol, opt.label, opt.hint, label_col_w, width, color)?;
+            render_option_row(
+                out,
+                RowState {
+                    focused,
+                    marker,
+                    marker_color,
+                    label: opt.label,
+                    hint: opt.hint,
+                },
+                layout,
+            )?;
             lines += 1;
         }
         if end < options.len() {
@@ -580,7 +778,14 @@ fn multi_select_step<T: Copy>(
         if let Some(msg) = warning {
             write_styled(out, "│", Some(COLOR_WARN), None, false, color)?;
             write!(out, "  ")?;
-            write_styled(out, &truncate_to_width(msg, width.saturating_sub(4)), Some(COLOR_WARN), None, false, color)?;
+            write_styled(
+                out,
+                &truncate_to_width(msg, width.saturating_sub(4)),
+                Some(COLOR_WARN),
+                None,
+                false,
+                color,
+            )?;
             write!(out, "\r\n")?;
             lines += 1;
         }
@@ -607,7 +812,14 @@ fn multi_select_step<T: Copy>(
             if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                 clear_lines(out, rendered_lines)?;
                 write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-                write_styled(out, "  Cancelled.\r\n", Some(COLOR_MUTED), None, false, color)?;
+                write_styled(
+                    out,
+                    "  Cancelled.\r\n",
+                    Some(COLOR_MUTED),
+                    None,
+                    false,
+                    color,
+                )?;
                 out.flush()?;
                 return Err(cancelled_err());
             }
@@ -615,12 +827,23 @@ fn multi_select_step<T: Copy>(
                 KeyCode::Esc => {
                     clear_lines(out, rendered_lines)?;
                     write_styled(out, "└", Some(COLOR_RAIL), None, false, color)?;
-                    write_styled(out, "  Cancelled.\r\n", Some(COLOR_MUTED), None, false, color)?;
+                    write_styled(
+                        out,
+                        "  Cancelled.\r\n",
+                        Some(COLOR_MUTED),
+                        None,
+                        false,
+                        color,
+                    )?;
                     out.flush()?;
                     return Err(cancelled_err());
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    cursor = if cursor == 0 { options.len() - 1 } else { cursor - 1 };
+                    cursor = if cursor == 0 {
+                        options.len() - 1
+                    } else {
+                        cursor - 1
+                    };
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     cursor = (cursor + 1) % options.len();
@@ -734,46 +957,182 @@ const STORE_OPTIONS: &[SelectOption<StoreBackend>] = &[
 ];
 
 const AUTH_OPTIONS: &[SelectOption<AuthMethod>] = &[
-    SelectOption { label: "GitHub OAuth2", hint: "oauth2", value: AuthMethod::Github },
-    SelectOption { label: "Google OAuth2", hint: "oauth2", value: AuthMethod::Google },
-    SelectOption { label: "Discord OAuth2", hint: "oauth2", value: AuthMethod::Discord },
-    SelectOption { label: "OIDC discovery", hint: "oidc", value: AuthMethod::Oidc },
-    SelectOption { label: "Passkeys (WebAuthn)", hint: "webauthn-rs", value: AuthMethod::Webauthn },
-    SelectOption { label: "TOTP authenticator apps", hint: "mfa", value: AuthMethod::Totp },
-    SelectOption { label: "Magic links", hint: "email", value: AuthMethod::MagicLink },
-    SelectOption { label: "Email/SMS OTP codes", hint: "otp", value: AuthMethod::Otp },
-    SelectOption { label: "Recovery codes", hint: "backup", value: AuthMethod::RecoveryCodes },
+    SelectOption {
+        label: "GitHub OAuth2",
+        hint: "oauth2",
+        value: AuthMethod::Github,
+    },
+    SelectOption {
+        label: "Google OAuth2",
+        hint: "oauth2",
+        value: AuthMethod::Google,
+    },
+    SelectOption {
+        label: "Discord OAuth2",
+        hint: "oauth2",
+        value: AuthMethod::Discord,
+    },
+    SelectOption {
+        label: "OIDC discovery",
+        hint: "oidc",
+        value: AuthMethod::Oidc,
+    },
+    SelectOption {
+        label: "Passkeys (WebAuthn)",
+        hint: "webauthn-rs",
+        value: AuthMethod::Webauthn,
+    },
+    SelectOption {
+        label: "TOTP authenticator apps",
+        hint: "mfa",
+        value: AuthMethod::Totp,
+    },
+    SelectOption {
+        label: "Magic links",
+        hint: "email",
+        value: AuthMethod::MagicLink,
+    },
+    SelectOption {
+        label: "Email/SMS OTP codes",
+        hint: "otp",
+        value: AuthMethod::Otp,
+    },
+    SelectOption {
+        label: "Recovery codes",
+        hint: "backup",
+        value: AuthMethod::RecoveryCodes,
+    },
 ];
 
 const CAP_OPTIONS: &[SelectOption<Capability>] = &[
-    SelectOption { label: "MCP tool guard", hint: "authkestra-mcp", value: Capability::Mcp },
-    SelectOption { label: "Cedar policy engine", hint: "authkestra-policy", value: Capability::Policy },
-    SelectOption { label: "OpenID Provider", hint: "authkestra-op", value: Capability::Op },
-    SelectOption { label: "SSF / CAEP receiver", hint: "authkestra-ssf", value: Capability::Ssf },
-    SelectOption { label: "Device signatures", hint: "authkestra-devsig", value: Capability::Devsig },
-    SelectOption { label: "Bot protection", hint: "captcha", value: Capability::Captcha },
+    SelectOption {
+        label: "MCP tool guard",
+        hint: "authkestra-mcp",
+        value: Capability::Mcp,
+    },
+    SelectOption {
+        label: "Cedar policy engine",
+        hint: "authkestra-policy",
+        value: Capability::Policy,
+    },
+    SelectOption {
+        label: "OpenID Provider",
+        hint: "authkestra-op",
+        value: Capability::Op,
+    },
+    SelectOption {
+        label: "SSF / CAEP receiver",
+        hint: "authkestra-ssf",
+        value: Capability::Ssf,
+    },
+    SelectOption {
+        label: "Device signatures",
+        hint: "authkestra-devsig",
+        value: Capability::Devsig,
+    },
+    SelectOption {
+        label: "Bot protection",
+        hint: "captcha",
+        value: Capability::Captcha,
+    },
 ];
 
 const ADD_OPTIONS: &[SelectOption<AddTarget>] = &[
-    SelectOption { label: "Passkeys (WebAuthn)", hint: "webauthn", value: AddTarget::Webauthn },
-    SelectOption { label: "MCP tool guard", hint: "authkestra-mcp", value: AddTarget::Mcp },
-    SelectOption { label: "Cedar policy engine", hint: "authkestra-policy", value: AddTarget::Policy },
-    SelectOption { label: "TOTP authenticator apps", hint: "totp", value: AddTarget::Totp },
-    SelectOption { label: "GitHub OAuth2", hint: "github", value: AddTarget::Github },
-    SelectOption { label: "Google OAuth2", hint: "google", value: AddTarget::Google },
-    SelectOption { label: "Discord OAuth2", hint: "discord", value: AddTarget::Discord },
-    SelectOption { label: "OIDC discovery", hint: "oidc", value: AddTarget::Oidc },
-    SelectOption { label: "Magic links", hint: "magic-link", value: AddTarget::MagicLink },
-    SelectOption { label: "Email/SMS OTP codes", hint: "otp", value: AddTarget::Otp },
-    SelectOption { label: "Recovery codes", hint: "recovery-codes", value: AddTarget::RecoveryCodes },
-    SelectOption { label: "OpenID Provider", hint: "authkestra-op", value: AddTarget::Op },
-    SelectOption { label: "SSF / CAEP receiver", hint: "authkestra-ssf", value: AddTarget::Ssf },
-    SelectOption { label: "Device signatures", hint: "authkestra-devsig", value: AddTarget::Devsig },
-    SelectOption { label: "Bot protection", hint: "captcha", value: AddTarget::Captcha },
-    SelectOption { label: "Redis store", hint: "redis", value: AddTarget::Redis },
-    SelectOption { label: "PostgreSQL store", hint: "sql-postgres", value: AddTarget::Postgres },
-    SelectOption { label: "SQLite store", hint: "sql-sqlite", value: AddTarget::Sqlite },
-    SelectOption { label: "MySQL store", hint: "sql-mysql", value: AddTarget::Mysql },
+    SelectOption {
+        label: "Passkeys (WebAuthn)",
+        hint: "webauthn",
+        value: AddTarget::Webauthn,
+    },
+    SelectOption {
+        label: "MCP tool guard",
+        hint: "authkestra-mcp",
+        value: AddTarget::Mcp,
+    },
+    SelectOption {
+        label: "Cedar policy engine",
+        hint: "authkestra-policy",
+        value: AddTarget::Policy,
+    },
+    SelectOption {
+        label: "TOTP authenticator apps",
+        hint: "totp",
+        value: AddTarget::Totp,
+    },
+    SelectOption {
+        label: "GitHub OAuth2",
+        hint: "github",
+        value: AddTarget::Github,
+    },
+    SelectOption {
+        label: "Google OAuth2",
+        hint: "google",
+        value: AddTarget::Google,
+    },
+    SelectOption {
+        label: "Discord OAuth2",
+        hint: "discord",
+        value: AddTarget::Discord,
+    },
+    SelectOption {
+        label: "OIDC discovery",
+        hint: "oidc",
+        value: AddTarget::Oidc,
+    },
+    SelectOption {
+        label: "Magic links",
+        hint: "magic-link",
+        value: AddTarget::MagicLink,
+    },
+    SelectOption {
+        label: "Email/SMS OTP codes",
+        hint: "otp",
+        value: AddTarget::Otp,
+    },
+    SelectOption {
+        label: "Recovery codes",
+        hint: "recovery-codes",
+        value: AddTarget::RecoveryCodes,
+    },
+    SelectOption {
+        label: "OpenID Provider",
+        hint: "authkestra-op",
+        value: AddTarget::Op,
+    },
+    SelectOption {
+        label: "SSF / CAEP receiver",
+        hint: "authkestra-ssf",
+        value: AddTarget::Ssf,
+    },
+    SelectOption {
+        label: "Device signatures",
+        hint: "authkestra-devsig",
+        value: AddTarget::Devsig,
+    },
+    SelectOption {
+        label: "Bot protection",
+        hint: "captcha",
+        value: AddTarget::Captcha,
+    },
+    SelectOption {
+        label: "Redis store",
+        hint: "redis",
+        value: AddTarget::Redis,
+    },
+    SelectOption {
+        label: "PostgreSQL store",
+        hint: "sql-postgres",
+        value: AddTarget::Postgres,
+    },
+    SelectOption {
+        label: "SQLite store",
+        hint: "sql-sqlite",
+        value: AddTarget::Sqlite,
+    },
+    SelectOption {
+        label: "MySQL store",
+        hint: "sql-mysql",
+        value: AddTarget::Mysql,
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -865,14 +1224,16 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
         let outcome = match steps[pos] {
             WizardStepKind::CargoInit => match select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Initialize a Cargo crate here?",
-                "Cargo",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Initialize a Cargo crate here?",
+                    recap: "Cargo",
+                    can_back,
+                    color,
+                },
                 CARGO_INIT_OPTIONS,
                 cargo_idx,
-                can_back,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     cargo_idx = idx;
@@ -882,14 +1243,16 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::Framework => match select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "HTTP framework",
-                "Framework",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "HTTP framework",
+                    recap: "Framework",
+                    can_back,
+                    color,
+                },
                 FRAMEWORK_OPTIONS,
                 fw_idx,
-                can_back,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     fw_idx = idx;
@@ -899,14 +1262,16 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::Mode => match select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Auth mode",
-                "Mode",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Auth mode",
+                    recap: "Mode",
+                    can_back,
+                    color,
+                },
                 MODE_OPTIONS,
                 mode_idx,
-                can_back,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     mode_idx = idx;
@@ -916,14 +1281,16 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::Store => match select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Storage backend",
-                "Store",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Storage backend",
+                    recap: "Store",
+                    can_back,
+                    color,
+                },
                 STORE_OPTIONS,
                 store_idx,
-                can_back,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     store_idx = idx;
@@ -933,15 +1300,17 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::Auth => match multi_select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Auth methods & providers",
-                "Auth",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Auth methods & providers",
+                    recap: "Auth",
+                    can_back,
+                    color,
+                },
                 AUTH_OPTIONS,
                 &auth_sel,
-                can_back,
                 false,
-                color,
             )? {
                 StepOutcome::Confirm(idxs) => {
                     auth_sel.fill(false);
@@ -954,15 +1323,17 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::Capabilities => match multi_select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Capabilities",
-                "Capabilities",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Capabilities",
+                    recap: "Capabilities",
+                    can_back,
+                    color,
+                },
                 CAP_OPTIONS,
                 &cap_sel,
-                can_back,
                 false,
-                color,
             )? {
                 StepOutcome::Confirm(idxs) => {
                     cap_sel.fill(false);
@@ -975,14 +1346,16 @@ pub fn prompt_wizard_tui(subtitle: &str, opts: WizardOptions) -> io::Result<Wiza
             },
             WizardStepKind::GitInit => match select_step(
                 &mut stdout,
-                step_num,
-                total,
-                "Initialize a Git repository?",
-                "Git",
+                StepHeader {
+                    step: step_num,
+                    total,
+                    title: "Initialize a Git repository?",
+                    recap: "Git",
+                    can_back,
+                    color,
+                },
                 GIT_INIT_OPTIONS,
                 git_idx,
-                can_back,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     git_idx = idx;
@@ -1051,15 +1424,17 @@ pub fn prompt_add_tui(
         match step {
             0 => match multi_select_step(
                 &mut stdout,
-                1,
-                2,
-                "What do you want to add?",
-                "Add",
+                StepHeader {
+                    step: 1,
+                    total: 2,
+                    title: "What do you want to add?",
+                    recap: "Add",
+                    can_back: false,
+                    color,
+                },
                 ADD_OPTIONS,
                 &item_sel,
-                false,
                 true,
-                color,
             )? {
                 StepOutcome::Confirm(idxs) => {
                     item_sel.fill(false);
@@ -1072,14 +1447,16 @@ pub fn prompt_add_tui(
             },
             1 => match select_step(
                 &mut stdout,
-                2,
-                2,
-                "Confirm HTTP adapter",
-                "Adapter",
+                StepHeader {
+                    step: 2,
+                    total: 2,
+                    title: "Confirm HTTP adapter",
+                    recap: "Adapter",
+                    can_back: true,
+                    color,
+                },
                 FRAMEWORK_OPTIONS,
                 fw_idx,
-                true,
-                color,
             )? {
                 StepOutcome::Confirm(idx) => {
                     fw_idx = idx;

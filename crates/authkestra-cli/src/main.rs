@@ -295,8 +295,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let init_cargo = !probe.has_cargo_toml
                 && !no_cargo_init
                 && (cargo_init || (used_tui && res.init_cargo));
-            let init_git =
-                !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
+            let init_git = !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
 
             let mut files = if init_cargo {
                 let pkg = sanitize_crate_name(&dir);
@@ -331,7 +330,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_wizard(&mut stdout, &report.written, git_note.as_ref(), &next_cmd, dry_run)?;
+                print_outro_wizard(
+                    &mut stdout,
+                    &report.written,
+                    git_note.as_ref(),
+                    &next_cmd,
+                    dry_run,
+                )?;
             } else {
                 if dry_run {
                     println!("Dry run — would write:");
@@ -360,10 +365,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             authkestra_path,
         } => {
             let dir = PathBuf::from(&name);
-            let pkg_name = dir
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&name);
+            let pkg_name = dir.file_name().and_then(|s| s.to_str()).unwrap_or(&name);
             let probe = ProjectProbe::inspect(&dir);
             let subtitle = probe.summary_line(true, Some(pkg_name));
             let ask_git_init = !probe.has_git_repo && !git && !no_git;
@@ -377,8 +379,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 },
             )?;
             let cfg = res.config;
-            let init_git =
-                !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
+            let init_git = !probe.has_git_repo && !no_git && (git || (used_tui && res.init_git));
 
             let mut files = render_new_files(pkg_name, &cfg, authkestra_path.as_deref());
             if init_git && !probe.has_gitignore {
@@ -403,7 +404,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let next_cmd = format!("cd {name} && cp .env.example .env && cargo run");
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_wizard(&mut stdout, &report.written, git_note.as_ref(), &next_cmd, dry_run)?;
+                print_outro_wizard(
+                    &mut stdout,
+                    &report.written,
+                    git_note.as_ref(),
+                    &next_cmd,
+                    dry_run,
+                )?;
             } else {
                 if dry_run {
                     println!("Dry run — would create:");

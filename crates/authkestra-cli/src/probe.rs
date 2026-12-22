@@ -114,10 +114,7 @@ pub fn detect_crate_name(dir: &Path) -> Option<String> {
 /// Derive a valid Cargo package name from a directory path's basename.
 pub fn sanitize_crate_name(dir: &Path) -> String {
     let abs = resolve_abs(dir);
-    let raw = abs
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("my-app");
+    let raw = abs.file_name().and_then(|s| s.to_str()).unwrap_or("my-app");
 
     let mut out = String::new();
     let mut prev_dash = false;
@@ -149,10 +146,7 @@ pub fn render_gitignore() -> GeneratedFile {
 }
 
 pub fn run_git_init(dir: &Path) -> io::Result<()> {
-    let output = Command::new("git")
-        .arg("init")
-        .current_dir(dir)
-        .output()?;
+    let output = Command::new("git").arg("init").current_dir(dir).output()?;
     if output.status.success() {
         return Ok(());
     }

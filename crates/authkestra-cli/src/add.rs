@@ -209,7 +209,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
         match item {
             AddTarget::Github => {
                 env_vars.push(("AUTHKESTRA_GITHUB_CLIENT_ID", "your-github-client-id"));
-                env_vars.push(("AUTHKESTRA_GITHUB_CLIENT_SECRET", "your-github-client-secret"));
+                env_vars.push((
+                    "AUTHKESTRA_GITHUB_CLIENT_SECRET",
+                    "your-github-client-secret",
+                ));
                 env_vars.push((
                     "AUTHKESTRA_GITHUB_REDIRECT_URI",
                     "http://localhost:3000/auth/callback/github",
@@ -217,7 +220,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Google => {
                 env_vars.push(("AUTHKESTRA_GOOGLE_CLIENT_ID", "your-google-client-id"));
-                env_vars.push(("AUTHKESTRA_GOOGLE_CLIENT_SECRET", "your-google-client-secret"));
+                env_vars.push((
+                    "AUTHKESTRA_GOOGLE_CLIENT_SECRET",
+                    "your-google-client-secret",
+                ));
                 env_vars.push((
                     "AUTHKESTRA_GOOGLE_REDIRECT_URI",
                     "http://localhost:3000/auth/callback/google",
@@ -225,7 +231,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Discord => {
                 env_vars.push(("AUTHKESTRA_DISCORD_CLIENT_ID", "your-discord-client-id"));
-                env_vars.push(("AUTHKESTRA_DISCORD_CLIENT_SECRET", "your-discord-client-secret"));
+                env_vars.push((
+                    "AUTHKESTRA_DISCORD_CLIENT_SECRET",
+                    "your-discord-client-secret",
+                ));
                 env_vars.push((
                     "AUTHKESTRA_DISCORD_REDIRECT_URI",
                     "http://localhost:3000/auth/callback/discord",
@@ -247,7 +256,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
                 env_vars.push(("REDIS_URL", "redis://127.0.0.1:6379"));
             }
             AddTarget::Postgres => {
-                env_vars.push(("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/app"));
+                env_vars.push((
+                    "DATABASE_URL",
+                    "postgres://postgres:postgres@localhost:5432/app",
+                ));
             }
             AddTarget::Sqlite => {
                 env_vars.push(("DATABASE_URL", "sqlite://./authkestra.db?mode=rwc"));
@@ -294,7 +306,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Webauthn => {
                 lines.push("use authkestra::webauthn::WebAuthnAuthMethod;".to_string());
-                lines.push("let builder = builder.with_webauthn(webauthn, cred_store.clone());".to_string());
+                lines.push(
+                    "let builder = builder.with_webauthn(webauthn, cred_store.clone());"
+                        .to_string(),
+                );
             }
             AddTarget::Totp => {
                 lines.push("use authkestra::totp::TotpAuthMethod;".to_string());
@@ -311,23 +326,34 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Mcp => {
                 lines.push("use authkestra::core::auth::ReproofRequirement;".to_string());
-                lines.push("use authkestra::mcp::{McpRouter, McpSecurityTier, ToolDefinition};".to_string());
+                lines.push(
+                    "use authkestra::mcp::{McpRouter, McpSecurityTier, ToolDefinition};"
+                        .to_string(),
+                );
                 match framework {
                     Framework::Axum => {
                         lines.push("use authkestra::axum::mcp_axum_router;".to_string());
-                        lines.push("let app = app.merge(mcp_axum_router::<AppState>(\"/mcp\"));".to_string());
+                        lines.push(
+                            "let app = app.merge(mcp_axum_router::<AppState>(\"/mcp\"));"
+                                .to_string(),
+                        );
                     }
                     Framework::Actix => {
                         lines.push("use authkestra::actix::mcp_actix_scope;".to_string());
                         lines.push("app.service(mcp_actix_scope(\"/mcp\"));".to_string());
                     }
                     Framework::None => {
-                        lines.push("let mcp = McpRouter::builder(pending_store, execution_store).build();".to_string());
+                        lines.push(
+                            "let mcp = McpRouter::builder(pending_store, execution_store).build();"
+                                .to_string(),
+                        );
                     }
                 }
             }
             AddTarget::Policy => {
-                lines.push("use authkestra::policy::{MemoryResourceLoader, PolicyEngine};".to_string());
+                lines.push(
+                    "use authkestra::policy::{MemoryResourceLoader, PolicyEngine};".to_string(),
+                );
                 lines.push("let policy = PolicyEngine::builder().policies(cedar_src).loader(MemoryResourceLoader::new()).build()?;".to_string());
             }
             AddTarget::Op => {
@@ -337,10 +363,16 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
                 }
             }
             AddTarget::Ssf => {
-                lines.push("use authkestra::ssf::{LoggingHandler, PushReceiver, SetVerifier};".to_string());
+                lines.push(
+                    "use authkestra::ssf::{LoggingHandler, PushReceiver, SetVerifier};".to_string(),
+                );
                 match framework {
-                    Framework::Axum => lines.push("use authkestra::axum::ssf_axum_router;".to_string()),
-                    Framework::Actix => lines.push("use authkestra::actix::ssf_actix_scope;".to_string()),
+                    Framework::Axum => {
+                        lines.push("use authkestra::axum::ssf_axum_router;".to_string())
+                    }
+                    Framework::Actix => {
+                        lines.push("use authkestra::actix::ssf_actix_scope;".to_string())
+                    }
                     Framework::None => {}
                 }
             }
@@ -356,15 +388,24 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Postgres => {
                 lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push("let pool = sqlx::postgres::PgPoolOptions::new().connect(&db_url).await?;".to_string());
+                lines.push(
+                    "let pool = sqlx::postgres::PgPoolOptions::new().connect(&db_url).await?;"
+                        .to_string(),
+                );
             }
             AddTarget::Sqlite => {
                 lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push("let pool = sqlx::sqlite::SqlitePoolOptions::new().connect(&db_url).await?;".to_string());
+                lines.push(
+                    "let pool = sqlx::sqlite::SqlitePoolOptions::new().connect(&db_url).await?;"
+                        .to_string(),
+                );
             }
             AddTarget::Mysql => {
                 lines.push("use authkestra::store::sql::SqlxCredentialStore;".to_string());
-                lines.push("let pool = sqlx::mysql::MySqlPoolOptions::new().connect(&db_url).await?;".to_string());
+                lines.push(
+                    "let pool = sqlx::mysql::MySqlPoolOptions::new().connect(&db_url).await?;"
+                        .to_string(),
+                );
             }
         }
     }

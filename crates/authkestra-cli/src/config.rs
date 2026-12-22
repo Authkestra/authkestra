@@ -268,7 +268,10 @@ impl ProjectConfig {
     }
 
     pub fn cargo_add_command(&self) -> String {
-        let base = format!("cargo add authkestra --features {}", self.cargo_features().join(","));
+        let base = format!(
+            "cargo add authkestra --features {}",
+            self.cargo_features().join(",")
+        );
         if self.has_cap(Capability::Op) {
             if let Some(driver) = self.store.sqlx_driver() {
                 return format!("{base}\ncargo add authkestra-store-sqlx --features {driver}");
@@ -323,7 +326,10 @@ impl ProjectConfig {
         }
 
         if self.mode.has_tokens() {
-            vars.push(("AUTHKESTRA_TOKEN_SECRET", "replace-with-at-least-32-random-bytes"));
+            vars.push((
+                "AUTHKESTRA_TOKEN_SECRET",
+                "replace-with-at-least-32-random-bytes",
+            ));
         }
 
         if self.mode.has_sessions() {
@@ -335,7 +341,10 @@ impl ProjectConfig {
                 vars.push(("REDIS_URL", "redis://127.0.0.1:6379"));
             }
             StoreBackend::Postgres => {
-                vars.push(("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/app"));
+                vars.push((
+                    "DATABASE_URL",
+                    "postgres://postgres:postgres@localhost:5432/app",
+                ));
             }
             StoreBackend::Sqlite => {
                 vars.push(("DATABASE_URL", "sqlite://./authkestra.db?mode=rwc"));
@@ -348,7 +357,10 @@ impl ProjectConfig {
 
         if self.has_auth(AuthMethod::Github) {
             vars.push(("AUTHKESTRA_GITHUB_CLIENT_ID", "your-github-client-id"));
-            vars.push(("AUTHKESTRA_GITHUB_CLIENT_SECRET", "your-github-client-secret"));
+            vars.push((
+                "AUTHKESTRA_GITHUB_CLIENT_SECRET",
+                "your-github-client-secret",
+            ));
             vars.push((
                 "AUTHKESTRA_GITHUB_REDIRECT_URI",
                 "http://localhost:3000/auth/callback/github",
@@ -357,7 +369,10 @@ impl ProjectConfig {
 
         if self.has_auth(AuthMethod::Google) {
             vars.push(("AUTHKESTRA_GOOGLE_CLIENT_ID", "your-google-client-id"));
-            vars.push(("AUTHKESTRA_GOOGLE_CLIENT_SECRET", "your-google-client-secret"));
+            vars.push((
+                "AUTHKESTRA_GOOGLE_CLIENT_SECRET",
+                "your-google-client-secret",
+            ));
             vars.push((
                 "AUTHKESTRA_GOOGLE_REDIRECT_URI",
                 "http://localhost:3000/auth/callback/google",
@@ -366,7 +381,10 @@ impl ProjectConfig {
 
         if self.has_auth(AuthMethod::Discord) {
             vars.push(("AUTHKESTRA_DISCORD_CLIENT_ID", "your-discord-client-id"));
-            vars.push(("AUTHKESTRA_DISCORD_CLIENT_SECRET", "your-discord-client-secret"));
+            vars.push((
+                "AUTHKESTRA_DISCORD_CLIENT_SECRET",
+                "your-discord-client-secret",
+            ));
             vars.push((
                 "AUTHKESTRA_DISCORD_REDIRECT_URI",
                 "http://localhost:3000/auth/callback/discord",
@@ -377,7 +395,10 @@ impl ProjectConfig {
             vars.push(("OIDC_ISSUER_URL", "https://accounts.example.com"));
             vars.push(("OIDC_CLIENT_ID", "your-oidc-client-id"));
             vars.push(("OIDC_CLIENT_SECRET", "your-oidc-client-secret"));
-            vars.push(("OIDC_REDIRECT_URI", "http://localhost:3000/auth/callback/oidc"));
+            vars.push((
+                "OIDC_REDIRECT_URI",
+                "http://localhost:3000/auth/callback/oidc",
+            ));
         }
 
         if self.has_auth(AuthMethod::Webauthn) {

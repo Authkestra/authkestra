@@ -104,10 +104,7 @@ pub fn render_cargo_toml(
         if let Some(driver) = cfg.store.sqlx_driver() {
             match authkestra_path {
                 Some(path) => {
-                    let sqlx_path = path
-                        .parent()
-                        .unwrap_or(path)
-                        .join("authkestra-store-sqlx");
+                    let sqlx_path = path.parent().unwrap_or(path).join("authkestra-store-sqlx");
                     out.push_str(&format!(
                         "authkestra-store-sqlx = {{ path = \"{}\", features = [\"{driver}\"] }}\n",
                         sqlx_path.display()
@@ -293,7 +290,7 @@ pub fn render_auth_rs(cfg: &ProjectConfig) -> String {
         Framework::None => {}
     }
 
-    out.push_str("\n");
+    out.push('\n');
 
     // Emit AppState for framework targets
     if cfg.framework != Framework::None {
@@ -328,7 +325,7 @@ pub fn render_auth_rs(cfg: &ProjectConfig) -> String {
     // Emit optional SQL session store implementing SessionStore
     if needs_sql_session_store(cfg) {
         out.push_str(&render_sql_session_store(cfg.store));
-        out.push_str("\n");
+        out.push('\n');
     }
 
     // Emit optional Redis credential store stub only if needed
@@ -391,7 +388,9 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             if cfg.mode.has_sessions() {
                 out.push_str("    let sql_sessions = SqlxSessionStore::new(pool.clone());\n");
                 out.push_str("    sql_sessions.migrate().await?;\n");
-                out.push_str("    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n");
+                out.push_str(
+                    "    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n",
+                );
             }
             if cfg.has_sql_credential_method() {
                 out.push_str("    let cred_store = SqlxCredentialStore::<sqlx::Postgres>::new(pool.clone());\n");
@@ -407,7 +406,9 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             if cfg.mode.has_sessions() {
                 out.push_str("    let sql_sessions = SqlxSessionStore::new(pool.clone());\n");
                 out.push_str("    sql_sessions.migrate().await?;\n");
-                out.push_str("    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n");
+                out.push_str(
+                    "    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n",
+                );
             }
             if cfg.has_sql_credential_method() {
                 out.push_str("    let cred_store = SqlxCredentialStore::<sqlx::Sqlite>::new(pool.clone());\n");
@@ -423,10 +424,14 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             if cfg.mode.has_sessions() {
                 out.push_str("    let sql_sessions = SqlxSessionStore::new(pool.clone());\n");
                 out.push_str("    sql_sessions.migrate().await?;\n");
-                out.push_str("    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n");
+                out.push_str(
+                    "    let session_store: Arc<dyn SessionStore> = Arc::new(sql_sessions);\n",
+                );
             }
             if cfg.has_sql_credential_method() {
-                out.push_str("    let cred_store = SqlxCredentialStore::<sqlx::MySql>::new(pool.clone());\n");
+                out.push_str(
+                    "    let cred_store = SqlxCredentialStore::<sqlx::MySql>::new(pool.clone());\n",
+                );
             }
         }
     }
@@ -753,7 +758,9 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
 
     match cfg.framework {
         Framework::Axum => {
-            out.push_str("#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n");
+            out.push_str(
+                "#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n",
+            );
             out.push_str("    dotenvy::dotenv().ok();\n");
             out.push_str("    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| \"info,authkestra=debug\".into())).init();\n\n");
             out.push_str("    let engine = auth::build_engine().await?;\n");
@@ -767,7 +774,9 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
             out.push_str(
                 "    let port: u16 = std::env::var(\"PORT\").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);\n",
             );
-            out.push_str("    let listener = tokio::net::TcpListener::bind((\"0.0.0.0\", port)).await?;\n");
+            out.push_str(
+                "    let listener = tokio::net::TcpListener::bind((\"0.0.0.0\", port)).await?;\n",
+            );
             out.push_str("    tracing::info!(%port, \"listening on http://localhost:{port}\");\n");
             out.push_str("    axum::serve(listener, app).await?;\n");
             out.push_str("    Ok(())\n}\n");
@@ -806,16 +815,22 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
             out.push_str("        let cfg_state = app_state.clone();\n");
             out.push_str("        App::new()\n");
             out.push_str("            .app_data(web::Data::new(app_state.clone()))\n");
-            out.push_str("            .configure(move |cfg| cfg_state.configure_authkestra(cfg))\n");
+            out.push_str(
+                "            .configure(move |cfg| cfg_state.configure_authkestra(cfg))\n",
+            );
             out.push_str("            .service(auth::me)\n");
-            out.push_str(&format!("            .service(app_state.auth.{scope_call})\n"));
+            out.push_str(&format!(
+                "            .service(app_state.auth.{scope_call})\n"
+            ));
             if cfg.has_cap(Capability::Mcp) {
                 out.push_str("            .service(mcp_actix_scope(\"/mcp\"))\n");
             }
             out.push_str("    })\n    .bind((\"0.0.0.0\", port))?\n    .run()\n    .await\n}\n");
         }
         Framework::None => {
-            out.push_str("#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n");
+            out.push_str(
+                "#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n",
+            );
             out.push_str("    dotenvy::dotenv().ok();\n");
             out.push_str("    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| \"info,authkestra=debug\".into())).init();\n\n");
             out.push_str("    let _engine = auth::build_engine().await?;\n");
