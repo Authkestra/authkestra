@@ -78,9 +78,7 @@ macro_rules! impl_credential_store {
         $delete_credential_query:expr,
         $delete_credentials_query:expr,
         $claim_totp_step_query:expr,
-        $claim_rebind_step:expr,
-        $migrate_q1:expr,
-        $migrate_q2:expr
+        $claim_rebind_step:expr
     ) => {
         #[cfg(feature = $feature)]
         #[async_trait]
@@ -305,25 +303,16 @@ macro_rules! impl_credential_store {
                 Ok(result.rows_affected() > 0)
             }
         }
-
-        #[cfg(feature = $feature)]
-        impl SqlxCredentialStore<$backend> {
-            /// Creates the necessary credentials table and index if they do not exist.
-            pub async fn migrate(&self) -> Result<(), AuthError> {
-                let query1 = format!($migrate_q1, table = self.table_name);
-                let query2 = format!($migrate_q2, table = self.table_name);
-                sqlx::query(&query1)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|e| AuthError::Internal(format!("{} credential migration error: {}", $dialect_name, e)))?;
-                sqlx::query(&query2)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|e| AuthError::Internal(format!("{} credential migration index error: {}", $dialect_name, e)))?;
-                Ok(())
-            }
-        }
     };
+}
+
+/// True only for MySQL `ER_DUP_KEYNAME` (1061) when creating an index that
+/// already exists (e.g., concurrent startup race). All other errors stay fatal.
+#[cfg(feature = "sql-mysql")]
+fn is_mysql_duplicate_index(e: &sqlx::Error) -> bool {
+    e.as_database_error()
+        .and_then(|db| db.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
+        .is_some_and(|db| db.number() == 1061)
 }
 
 impl_credential_store! {
@@ -336,9 +325,35 @@ impl_credential_store! {
     "DELETE FROM {} WHERE credential_id = $1 AND user_id = $2 AND cred_type = $3",
     "DELETE FROM {} WHERE user_id = $1 AND cred_type = $2",
     "UPDATE {0} SET extra_data = (coalesce(nullif(extra_data, ''), '{{}}')::jsonb || jsonb_build_object('last_used_step', $1::bigint))::text WHERE credential_id = $2 AND user_id = $3 AND cred_type = 'totp' AND (extra_data IS NULL OR (coalesce(nullif(extra_data, ''), '{{}}')::jsonb->>'last_used_step') IS NULL OR ((coalesce(nullif(extra_data, ''), '{{}}')::jsonb->>'last_used_step')::bigint < $1))",
-    false,
-    "CREATE TABLE IF NOT EXISTS {table} (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cred_type TEXT NOT NULL, secret_key TEXT, extra_data TEXT, created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-    "CREATE INDEX IF NOT EXISTS {table}_user_idx ON {table}(user_id, cred_type)"
+    false
+}
+
+#[cfg(feature = "sql-postgres")]
+impl SqlxCredentialStore<sqlx::Postgres> {
+    /// Creates the necessary credentials table and index if they do not exist.
+    pub async fn migrate(&self) -> Result<(), AuthError> {
+        let query1 = format!(
+            "CREATE TABLE IF NOT EXISTS {table} (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cred_type TEXT NOT NULL, secret_key TEXT, extra_data TEXT, created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            table = self.table_name
+        );
+        let query2 = format!(
+            "CREATE INDEX IF NOT EXISTS {table}_user_idx ON {table}(user_id, cred_type)",
+            table = self.table_name
+        );
+        sqlx::query(&query1)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| {
+                AuthError::Internal(format!("Postgres credential migration error: {e}"))
+            })?;
+        sqlx::query(&query2)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| {
+                AuthError::Internal(format!("Postgres credential migration index error: {e}"))
+            })?;
+        Ok(())
+    }
 }
 
 impl_credential_store! {
@@ -351,9 +366,33 @@ impl_credential_store! {
     "DELETE FROM {} WHERE credential_id = ?1 AND user_id = ?2 AND cred_type = ?3",
     "DELETE FROM {} WHERE user_id = ?1 AND cred_type = ?2",
     "UPDATE {} SET extra_data = json_set(coalesce(extra_data, '{{}}'), '$.last_used_step', ?1) WHERE credential_id = ?2 AND user_id = ?3 AND cred_type = 'totp' AND (extra_data IS NULL OR json_extract(extra_data, '$.last_used_step') IS NULL OR json_extract(extra_data, '$.last_used_step') < ?1)",
-    false,
-    "CREATE TABLE IF NOT EXISTS {table} (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cred_type TEXT NOT NULL, secret_key TEXT, extra_data TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-    "CREATE INDEX IF NOT EXISTS {table}_user_idx ON {table}(user_id, cred_type)"
+    false
+}
+
+#[cfg(feature = "sql-sqlite")]
+impl SqlxCredentialStore<sqlx::Sqlite> {
+    /// Creates the necessary credentials table and index if they do not exist.
+    pub async fn migrate(&self) -> Result<(), AuthError> {
+        let query1 = format!(
+            "CREATE TABLE IF NOT EXISTS {table} (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cred_type TEXT NOT NULL, secret_key TEXT, extra_data TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            table = self.table_name
+        );
+        let query2 = format!(
+            "CREATE INDEX IF NOT EXISTS {table}_user_idx ON {table}(user_id, cred_type)",
+            table = self.table_name
+        );
+        sqlx::query(&query1)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Internal(format!("Sqlite credential migration error: {e}")))?;
+        sqlx::query(&query2)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| {
+                AuthError::Internal(format!("Sqlite credential migration index error: {e}"))
+            })?;
+        Ok(())
+    }
 }
 
 impl_credential_store! {
@@ -366,9 +405,65 @@ impl_credential_store! {
     "DELETE FROM {} WHERE credential_id = ? AND user_id = ? AND cred_type = ?",
     "DELETE FROM {} WHERE user_id = ? AND cred_type = ?",
     "UPDATE {} SET extra_data = JSON_SET(COALESCE(NULLIF(extra_data, ''), '{{}}'), '$.last_used_step', ?) WHERE credential_id = ? AND user_id = ? AND cred_type = 'totp' AND (extra_data IS NULL OR extra_data = '' OR JSON_EXTRACT(extra_data, '$.last_used_step') IS NULL OR JSON_EXTRACT(extra_data, '$.last_used_step') < ?)",
-    true,
-    "CREATE TABLE IF NOT EXISTS {table} (credential_id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255) NOT NULL, cred_type VARCHAR(255) NOT NULL, secret_key TEXT, extra_data TEXT, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-    "CREATE INDEX {table}_user_idx ON {table}(user_id, cred_type)"
+    true
+}
+
+#[cfg(feature = "sql-mysql")]
+impl SqlxCredentialStore<sqlx::MySql> {
+    /// Creates the necessary credentials table and index if they do not exist.
+    pub async fn migrate(&self) -> Result<(), AuthError> {
+        let query1 = format!(
+            "CREATE TABLE IF NOT EXISTS {table} (credential_id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255) NOT NULL, cred_type VARCHAR(255) NOT NULL, secret_key TEXT, extra_data TEXT, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            table = self.table_name
+        );
+        sqlx::query(&query1)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Internal(format!("MySql credential migration error: {e}")))?;
+
+        let index_name = format!("{}_user_idx", self.table_name);
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.statistics \
+             WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
+        )
+        .bind(&self.table_name)
+        .bind(&index_name)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(table = %self.table_name, index = %index_name, error = %e, "MySql credential index check error");
+            AuthError::Internal(format!("MySql credential migration index check error: {e}"))
+        })?;
+
+        if exists == 0 {
+            tracing::info!(table = %self.table_name, index = %index_name, "creating missing credential index");
+            let query2 = format!(
+                "CREATE INDEX {index_name} ON {table}(user_id, cred_type)",
+                table = self.table_name
+            );
+            if let Err(e) = sqlx::query(&query2).execute(&self.pool).await {
+                if !is_mysql_duplicate_index(&e) {
+                    tracing::error!(table = %self.table_name, index = %index_name, error = %e, "MySql credential migration index error");
+                    return Err(AuthError::Internal(format!(
+                        "MySql credential migration index error: {e}"
+                    )));
+                }
+                tracing::debug!(
+                    table = %self.table_name,
+                    index = %index_name,
+                    "credential index was created concurrently by another process; treating as done"
+                );
+            }
+        } else {
+            tracing::debug!(
+                table = %self.table_name,
+                index = %index_name,
+                "credential index already present; no migration needed"
+            );
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -386,6 +481,8 @@ mod tests {
             .await
             .unwrap();
         let store = SqlxCredentialStore::new(pool);
+        store.migrate().await.unwrap();
+        // Repeat migration to verify idempotency.
         store.migrate().await.unwrap();
 
         // 1. Password
@@ -435,6 +532,8 @@ mod tests {
             .await
             .unwrap();
         let store = SqlxCredentialStore::new(pool);
+        store.migrate().await.unwrap();
+        // Repeat migration to verify idempotency.
         store.migrate().await.unwrap();
 
         // Save a TOTP credential with explicit ID

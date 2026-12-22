@@ -100,6 +100,8 @@ pub fn detect_crate_name(dir: &Path) -> Option<String> {
     }
 }
 
+const RESERVED_CARGO_NAMES: &[&str] = &["build", "deps", "examples"];
+
 /// Validate that `name` is a valid Cargo package name and not a Rust keyword.
 pub fn validate_package_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
@@ -130,6 +132,11 @@ pub fn validate_package_name(name: &str) -> Result<(), String> {
             "invalid package name '{name}': '{name}' is a Rust keyword"
         ));
     }
+    if RESERVED_CARGO_NAMES.contains(&name) {
+        return Err(format!(
+            "invalid package name '{name}': '{name}' is reserved by Cargo for build output directories"
+        ));
+    }
     Ok(())
 }
 
@@ -153,7 +160,9 @@ pub fn sanitize_crate_name(dir: &Path) -> String {
     let trimmed = out.trim_matches('-');
     if trimmed.is_empty() {
         "my-app".to_string()
-    } else if trimmed.starts_with(|c: char| c.is_ascii_digit()) {
+    } else if trimmed.starts_with(|c: char| c.is_ascii_digit())
+        || RESERVED_CARGO_NAMES.contains(&trimmed)
+    {
         format!("app-{trimmed}")
     } else {
         trimmed.to_string()

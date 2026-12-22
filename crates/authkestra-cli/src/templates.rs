@@ -611,6 +611,8 @@ impl CredentialStore for PlaceholderCredentialStore {\n\
             out.push_str(pool_expr);
             out.push_str(&format!(
                 "    let op_store = authkestra_store_sqlx::SqlxOpStore::<{db_marker}>::new(pool);\n\
+                 \x20   // Auto-migrates OP tables on startup for local development (requires DDL privileges);\n\
+                 \x20   // in production, run migrations as a separate provisioning step if your app role is DML-only.\n\
                  \x20   op_store.migrate().await?;\n\
                  \x20   Ok(Arc::new(op_store))\n\
                  }}\n"

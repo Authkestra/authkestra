@@ -43,6 +43,37 @@ fn format_env_run_steps(has_env: bool) -> [&'static str; 2] {
     }
 }
 
+fn format_init_next_cmd(
+    dir: &Path,
+    init_cargo: bool,
+    has_env: bool,
+    cfg: &ProjectConfig,
+) -> String {
+    if dir == Path::new(".") {
+        if init_cargo {
+            format_env_run_steps(has_env).join("\n")
+        } else {
+            cfg.cargo_add_command()
+        }
+    } else {
+        let q = shell_quote(&dir.display().to_string());
+        if init_cargo {
+            if has_env {
+                format!("# Merge .env.example into existing .env in {q}, then run:\ncd {q} && cargo run")
+            } else {
+                format!(
+                    "cd {q} && cp .env.example .env  # edit .env with real secrets, then run: cargo run"
+                )
+            }
+        } else {
+            format!(
+                "cd {q} && {}",
+                cfg.cargo_add_command().replace('\n', " && ")
+            )
+        }
+    }
+}
+
 fn git_retry_cmd(dir: &Path) -> String {
     if dir == Path::new(".") {
         "git init".to_string()
@@ -369,14 +400,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 None
             };
 
-            let mut next_cmd = if init_cargo {
-                format_env_run_steps(probe.has_env).join("\n")
-            } else {
-                cfg.cargo_add_command()
-            };
-            if dir != Path::new(".") {
-                next_cmd = format!("cd {}\n{next_cmd}", shell_quote(&dir.display().to_string()));
-            }
+            let next_cmd = format_init_next_cmd(&dir, init_cargo, probe.has_env, &cfg);
 
             if used_tui {
                 let mut stdout = io::stdout();
@@ -467,13 +491,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 None
             };
 
-            let env_steps = format_env_run_steps(probe.has_env);
-            let next_cmd = format!(
-                "cd {}\n{}\n{}",
-                shell_quote(&name),
-                env_steps[0],
-                env_steps[1]
-            );
+            let q = shell_quote(&name);
+            let next_cmd = if probe.has_env {
+                format!(
+                    "# Merge .env.example into existing .env in {q}, then run:\ncd {q} && cargo run"
+                )
+            } else {
+                format!(
+                    "cd {q} && cp .env.example .env  # edit .env with real secrets, then run: cargo run"
+                )
+            };
             if used_tui {
                 let mut stdout = io::stdout();
                 print_outro_wizard(

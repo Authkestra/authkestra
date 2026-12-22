@@ -144,18 +144,34 @@ impl fmt::Display for AddTarget {
 }
 
 fn dep_table_detects(table: &toml::Table) -> (bool, bool) {
-    let mut has_actix = table.contains_key("actix-web") || table.contains_key("authkestra-actix");
-    let mut has_axum = table.contains_key("axum") || table.contains_key("authkestra-axum");
+    let mut has_actix = false;
+    let mut has_axum = false;
 
-    if let Some(authkestra) = table.get("authkestra").and_then(|v| v.as_table()) {
-        if let Some(features) = authkestra.get("features").and_then(|v| v.as_array()) {
-            for feat in features.iter().filter_map(|v| v.as_str()) {
-                if feat == "actix" {
-                    has_actix = true;
-                } else if feat == "axum" {
-                    has_axum = true;
+    for (key, value) in table {
+        let dep_table = value.as_table();
+        let pkg = dep_table
+            .and_then(|t| t.get("package"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(key.as_str());
+
+        match pkg {
+            "actix-web" | "authkestra-actix" => has_actix = true,
+            "axum" | "authkestra-axum" => has_axum = true,
+            "authkestra" => {
+                if let Some(features) = dep_table
+                    .and_then(|t| t.get("features"))
+                    .and_then(|v| v.as_array())
+                {
+                    for feat in features.iter().filter_map(|v| v.as_str()) {
+                        if feat == "actix" {
+                            has_actix = true;
+                        } else if feat == "axum" {
+                            has_axum = true;
+                        }
+                    }
                 }
             }
+            _ => {}
         }
     }
 

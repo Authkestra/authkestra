@@ -397,6 +397,28 @@ fn detect_framework_ignores_comments_and_inspects_manifest_declarations() {
     )
     .unwrap();
     assert_eq!(detect_framework(tmp.path()), Framework::Actix);
+
+    // Renamed dependencies via `package = "..."` should also be detected.
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n[dependencies]\nweb = { package = \"actix-web\", version = \"4\" }\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Actix);
+
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n[dependencies]\nak = { package = \"authkestra\", version = \"0.16\", features = [\"actix\"] }\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Actix);
+
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n[dependencies]\nrouter = { package = \"axum\", version = \"0.8\" }\n",
+    )
+    .unwrap();
+    assert_eq!(detect_framework(tmp.path()), Framework::Axum);
 }
 
 #[test]
@@ -479,6 +501,25 @@ fn write_files_enforces_exclusive_create_and_rolls_back_on_mid_loop_failure() {
         !tmp.path().join("a.txt").exists(),
         "partial file should be rolled back on exclusive-create failure"
     );
+
+    // Parent directory creation failure (parent exists as a regular file) also rolls back.
+    let tmp2 = tempfile::tempdir().unwrap();
+    std::fs::write(tmp2.path().join("bad"), "not a directory").unwrap();
+    let files = vec![
+        GeneratedFile {
+            path: "a.txt".to_string(),
+            content: "first".to_string(),
+        },
+        GeneratedFile {
+            path: "bad/x.txt".to_string(),
+            content: "second".to_string(),
+        },
+    ];
+    assert!(write_files(tmp2.path(), &files, false, false).is_err());
+    assert!(
+        !tmp2.path().join("a.txt").exists(),
+        "partial file should be rolled back when create_dir_all fails"
+    );
 }
 
 #[test]
@@ -529,10 +570,11 @@ fn cli_init_includes_target_dir_and_preserves_existing_env() {
         .unwrap();
     assert!(out_cargo.status.success());
     let stdout_cargo = String::from_utf8(out_cargo.stdout).unwrap();
-    assert!(stdout_cargo.contains(&format!("cd {}", tmp.path().display())));
+    assert!(stdout_cargo.contains(&format!("cd {} &&", tmp.path().display())));
+    assert!(!stdout_cargo.contains(&format!("cd {}\n", tmp.path().display())));
     assert!(!stdout_cargo.contains("cp .env.example .env"));
 
-    // 2. init --dir <tmp> on existing Cargo.toml includes cd <dir> before cargo add
+    // 2. init --dir <tmp> on existing Cargo.toml includes cd <dir> && cargo add
     let out_existing = Command::new(bin)
         .args([
             "init",
@@ -545,13 +587,12 @@ fn cli_init_includes_target_dir_and_preserves_existing_env() {
         .unwrap();
     assert!(out_existing.status.success());
     let stdout_existing = String::from_utf8(out_existing.stdout).unwrap();
-    let cd_pos = stdout_existing
-        .find(&format!("cd {}", tmp.path().display()))
-        .unwrap();
-    let add_pos = stdout_existing.find("cargo add authkestra").unwrap();
-    assert!(cd_pos < add_pos);
+    assert!(stdout_existing.contains(&format!(
+        "cd {} && cargo add authkestra",
+        tmp.path().display()
+    )));
 
-    // 3. new with pre-existing .env does not emit cp .env.example .env
+    // 3. new with pre-existing .env does not emit cp .env.example .env and chains cd with &&
     let tmp_parent = tempfile::tempdir().unwrap();
     let app_dir = tmp_parent.path().join("demo");
     std::fs::create_dir_all(&app_dir).unwrap();
@@ -562,6 +603,8 @@ fn cli_init_includes_target_dir_and_preserves_existing_env() {
         .unwrap();
     assert!(out_new.status.success());
     let stdout_new = String::from_utf8(out_new.stdout).unwrap();
+    assert!(stdout_new.contains(&format!("cd {} &&", app_dir.display())));
+    assert!(!stdout_new.contains(&format!("cd {}\n", app_dir.display())));
     assert!(!stdout_new.contains("cp .env.example .env"));
 }
 
@@ -571,6 +614,13 @@ fn cli_new_rejects_invalid_package_names_before_writing() {
     assert!(validate_package_name("my\"app").is_err());
     assert!(validate_package_name("123app").is_err());
     assert!(validate_package_name("fn").is_err());
+    assert!(validate_package_name("build").is_err());
+    assert!(validate_package_name("deps").is_err());
+    assert!(validate_package_name("examples").is_err());
+    assert_eq!(
+        sanitize_crate_name(Path::new("/tmp/examples")),
+        "app-examples"
+    );
 
     let bin = env!("CARGO_BIN_EXE_ak");
     let tmp = tempfile::tempdir().unwrap();
@@ -589,6 +639,14 @@ fn cli_new_rejects_invalid_package_names_before_writing() {
         .unwrap();
     assert!(!out2.status.success());
     assert!(!bad_digit.exists());
+
+    let bad_reserved = tmp.path().join("build");
+    let out3 = Command::new(bin)
+        .args(["new", bad_reserved.to_str().unwrap(), "--yes"])
+        .output()
+        .unwrap();
+    assert!(!out3.status.success());
+    assert!(!bad_reserved.exists());
 }
 
 #[test]
@@ -679,6 +737,7 @@ fn templates_cover_redis_placeholder_sql_migrations_session_expiry_op_state_and_
         assert!(auth.contains(del_expired));
         assert!(!auth.contains("self.delete_session(id)"));
         assert!(auth.contains("pub async fn build_op_store()"));
+        assert!(auth.contains("requires DDL privileges"));
         assert!(auth.contains("op_store.migrate().await?;"));
         assert!(auth.contains("replace-with-at-least-32-random-bytes"));
         assert!(auth.contains(".map(|v| v != \"false\").unwrap_or(true)"));
