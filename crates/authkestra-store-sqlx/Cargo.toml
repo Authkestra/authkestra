@@ -43,5 +43,5 @@ tokio = { version = "1.0", features = ["full"] }
 # — the collision that motivated moving `SqlxOpStore` off `sqlx::migrate!`
 # entirely in favor of introspection-guarded ALTERs.
 sqlx = { version = "0.8", features = ["migrate"] }
-testcontainers = "0.27.3"
-testcontainers-modules = { version = "0.15.0", features = ["postgres", "mysql"] }
+testcontainers = "0.29.2"
+testcontainers-modules = { version = "0.16.0", features = ["postgres", "mysql"] }

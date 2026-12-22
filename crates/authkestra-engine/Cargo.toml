@@ -50,7 +50,7 @@ tracing = "0.1"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 tokio = { version = "1.0", features = ["full"] }
 aes-gcm = "0.10.3"
-rsa = "0.9.6"
+rsa = { version = "0.10", features = ["encoding"] }
 # Only used to derive the public key (for JWKS publishing) from an Ed25519
 # PKCS#8 private key PEM — jsonwebtoken's own EncodingKey/DecodingKey types
 # don't expose the raw key material needed for that. Already resolved in the
@@ -134,8 +134,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tower-http = { version = "0.6", features = ["fs"] }
 actix-files = "0.7"
 
-testcontainers = "0.27.3"
-testcontainers-modules = { version = "0.15.0", features = ["redis"] }
+testcontainers = "0.29.2"
+testcontainers-modules = { version = "0.16.0", features = ["redis"] }
 wiremock = "0.6.5"
 
 # Test-only: captures emitted `tracing` output so the instrumentation on
