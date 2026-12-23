@@ -780,6 +780,13 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(!store_rs.contains("self.delete_session(id)"));
         assert!(store_rs.contains("AUTHKESTRA_AUTO_MIGRATE=false"));
         assert!(store_rs.contains("pub async fn migrate_database("));
+        if store == StoreBackend::Sqlite {
+            assert!(store_rs.contains(".min_connections(1)"));
+            assert!(store_rs.contains(".idle_timeout(None)"));
+            assert!(store_rs.contains(".max_lifetime(None)"));
+            assert!(store_rs.contains(".test_before_acquire(false)"));
+            assert!(store_rs.contains("cannot be used with an ephemeral SQLite :memory: database"));
+        }
         assert!(!store_rs.contains(".expect("));
 
         let config_rs = render_config_rs(&cfg);
@@ -788,7 +795,10 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(config_rs.contains("DB_MAX_CONNECTIONS"));
         assert!(config_rs.contains("DB_ACQUIRE_TIMEOUT_SECS"));
         assert!(config_rs.contains("AUTHKESTRA_AUTO_MIGRATE"));
-        assert!(config_rs.contains("replace-with-at-least-32-random-bytes"));
+        assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KEY_PATH"));
+        assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KEY_PEM"));
+        assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KID"));
+        assert!(!config_rs.contains("AUTHKESTRA_TOKEN_SECRET"));
         assert!(config_rs.contains("SSF_ISSUER"));
         assert!(config_rs.contains("SSF_ALGORITHM"));
         assert!(config_rs.contains("SSF_VERIFICATION_KEY"));
@@ -799,6 +809,11 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(!mod_rs.contains("PoolOptions::new()"));
         assert!(!mod_rs.contains("std::env::var"));
         assert!(!mod_rs.contains(".expect("));
+        assert!(mod_rs.contains("TokenManager::new_asymmetric("));
+        assert!(mod_rs.contains(".iat_leeway(iat_leeway)"));
+        assert!(mod_rs.contains("max_age + iat_leeway * 2"));
+        assert!(mod_rs.contains("LoggingHandler"));
+        assert!(mod_rs.contains("202 Accepted"));
         assert!(mod_rs.contains("HumanApproved tool"));
         assert!(mod_rs.contains("pub fn build_policy_guard()"));
         assert!(mod_rs.contains("pub fn build_ssf_receiver("));
@@ -815,6 +830,11 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
 
         let axum_main = render_main_rs(&cfg);
         assert!(axum_main.contains("--migrate"));
+        if store == StoreBackend::Sqlite {
+            assert!(
+                axum_main.contains("cannot run standalone --migrate against an ephemeral SQLite")
+            );
+        }
         assert!(axum_main.contains("auth::AppConfig::from_env()?"));
         assert!(axum_main.contains("auth::build_state(&cfg).await?"));
         assert!(axum_main.contains("with_graceful_shutdown"));
@@ -824,6 +844,7 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(env_ex.contains("AUTHKESTRA_AUTO_MIGRATE=true"));
         assert!(env_ex.contains("DB_MAX_CONNECTIONS=5"));
         assert!(env_ex.contains("DB_ACQUIRE_TIMEOUT_SECS=10"));
+        assert!(env_ex.contains("AUTHKESTRA_OP_SIGNING_KEY_PATH="));
         assert!(env_ex.contains("SSF_ISSUER="));
 
         let cargo_toml = render_cargo_toml("demo", &cfg, None);
@@ -835,8 +856,10 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         let actix_routes = render_routes_rs(&actix_cfg);
         assert!(actix_routes.contains("/healthz"));
         assert!(actix_routes.contains("/api/protected"));
-        assert!(actix_routes.contains("state.op_actix_scope()"));
-        assert!(actix_routes.contains("ssf_actix_scope"));
+        assert!(actix_routes.contains("state.configure_op_routes(cfg);"));
+        assert!(!actix_routes.contains("op_actix_scope"));
+        assert!(actix_routes.contains("configure_ssf_routes(cfg, state.ssf_receiver.clone());"));
+        assert!(!actix_routes.contains("ssf_actix_scope"));
         assert!(actix_routes.contains("mcp_identity_handoff"));
         assert!(!actix_routes.contains(".expect("));
 
@@ -859,7 +882,7 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
     assert!(readme.contains("otherwise merge new keys into your existing `.env`"));
     assert!(readme.contains("/healthz"));
 
-    // 3. Stateless SQL with no creds/OP renders clean migrate_database no-op and no extra env helpers.
+    // 3. Stateless SQL with no creds/OP uses HMAC token secret and clean migrate_database no-op.
     let stateless_sql = ProjectConfig {
         framework: Framework::Axum,
         mode: AuthMode::Stateless,
@@ -867,9 +890,36 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         auth_methods: vec![],
         capabilities: vec![Capability::Policy, Capability::Mcp],
     };
+    assert!(render_config_rs(&stateless_sql).contains("replace-with-at-least-32-random-bytes"));
     assert!(render_store_rs(&stateless_sql).contains("no Authkestra SQL tables require migration"));
     assert!(render_routes_rs(&stateless_sql).contains("AuthToken"));
     assert!(render_routes_rs(&stateless_sql).contains("mcp_identity_handoff"));
+}
+
+#[test]
+fn write_files_refuses_legacy_auth_rs_even_with_force() {
+    let tmp = tempfile::tempdir().unwrap();
+    let legacy = tmp.path().join("src/auth.rs");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(&legacy, "// user-edited legacy module\n").unwrap();
+
+    let cfg = ProjectConfig::default();
+    let files = render_init_files(&cfg);
+
+    let dry = write_files(tmp.path(), &files, true, true).unwrap();
+    assert!(dry.skipped.contains(&legacy));
+    assert!(!tmp.path().join("src/auth/mod.rs").exists());
+
+    for force in [false, true] {
+        let err = write_files(tmp.path(), &files, false, force).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(err.to_string().contains("E0761"));
+        assert_eq!(
+            std::fs::read_to_string(&legacy).unwrap(),
+            "// user-edited legacy module\n"
+        );
+        assert!(!tmp.path().join("src/auth/mod.rs").exists());
+    }
 }
 
 #[test]

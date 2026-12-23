@@ -344,6 +344,7 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Op => {
                 env_vars.push(("AUTHKESTRA_OP_ISSUER", "http://localhost:3000"));
+                env_vars.push(("AUTHKESTRA_OP_SIGNING_KEY_PATH", "./op-signing-key.pem"));
             }
             AddTarget::Ssf => {
                 env_vars.push(("SSF_ISSUER", "https://idp.example.com/"));

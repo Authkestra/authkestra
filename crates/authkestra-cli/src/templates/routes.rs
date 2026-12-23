@@ -1,6 +1,7 @@
 use super::needs_cookie_layer;
 use crate::config::{Capability, Framework, ProjectConfig};
 
+/// Renders `src/auth/routes.rs` for the selected HTTP framework (empty for `Framework::None`).
 pub fn render_routes_rs(cfg: &ProjectConfig) -> String {
     match cfg.framework {
         Framework::Axum => render_axum_routes(cfg),
@@ -109,6 +110,7 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
 
     out.push_str(
         "async fn healthz() -> impl IntoResponse {\n\
+         \x20   tracing::debug!(\"health check ok\");\n\
          \x20   (StatusCode::OK, Json(serde_json::json!({ \"status\": \"ok\" })))\n\
          }\n\n",
     );
@@ -121,7 +123,10 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
              \x20           tracing::debug!(user = %s.identity.external_id, \"authenticated /api/me\");\n\
              \x20           (StatusCode::OK, Json(serde_json::json!({ \"user\": s.identity.external_id })))\n\
              \x20       }\n\
-             \x20       Err(_) => (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" }))),\n\
+             \x20       Err(_) => {\n\
+             \x20           tracing::debug!(\"unauthorized request to /api/me\");\n\
+             \x20           (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" })))\n\
+             \x20       }\n\
              \x20   }\n\
              }\n",
         );
@@ -133,7 +138,10 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
              \x20           tracing::debug!(sub = %claims.sub, \"authenticated /api/me\");\n\
              \x20           (StatusCode::OK, Json(serde_json::json!({ \"sub\": claims.sub })))\n\
              \x20       }\n\
-             \x20       Err(_) => (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" }))),\n\
+             \x20       Err(_) => {\n\
+             \x20           tracing::debug!(\"unauthorized request to /api/me\");\n\
+             \x20           (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" })))\n\
+             \x20       }\n\
              \x20   }\n\
              }\n",
         );
@@ -147,6 +155,7 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
                  \x20   session: Result<AuthSession, AxumError>,\n\
                  ) -> impl IntoResponse {\n\
                  \x20   let Ok(AuthSession(s)) = session else {\n\
+                 \x20       tracing::debug!(\"unauthorized request to /api/protected\");\n\
                  \x20       return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" })));\n\
                  \x20   };\n\
                  \x20   match policy.authorize(&s.identity, \"read\", \"Resource::\\\"example\\\"\", None).await {\n\
@@ -154,7 +163,10 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
                  \x20           tracing::debug!(user = %s.identity.external_id, \"policy allowed /api/protected\");\n\
                  \x20           (StatusCode::OK, Json(serde_json::json!({ \"allowed\": true, \"user\": s.identity.external_id })))\n\
                  \x20       }\n\
-                 \x20       Ok(_) => (StatusCode::FORBIDDEN, Json(serde_json::json!({ \"error\": \"forbidden\" }))),\n\
+                 \x20       Ok(_) => {\n\
+                 \x20           tracing::warn!(user = %s.identity.external_id, \"policy denied /api/protected\");\n\
+                 \x20           (StatusCode::FORBIDDEN, Json(serde_json::json!({ \"error\": \"forbidden\" })))\n\
+                 \x20       }\n\
                  \x20       Err(err) => {\n\
                  \x20           tracing::error!(error = %err, \"policy evaluation failed\");\n\
                  \x20           (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ \"error\": \"policy_error\" })))\n\
@@ -169,6 +181,7 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
                  \x20   auth: Result<AuthToken, AxumError>,\n\
                  ) -> impl IntoResponse {\n\
                  \x20   let Ok(AuthToken(claims)) = auth else {\n\
+                 \x20       tracing::debug!(\"unauthorized request to /api/protected\");\n\
                  \x20       return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ \"error\": \"unauthorized\" })));\n\
                  \x20   };\n\
                  \x20   let identity = claims.identity.unwrap_or_else(|| Identity {\n\
@@ -183,7 +196,10 @@ fn render_axum_routes(cfg: &ProjectConfig) -> String {
                  \x20           tracing::debug!(user = %identity.external_id, \"policy allowed /api/protected\");\n\
                  \x20           (StatusCode::OK, Json(serde_json::json!({ \"allowed\": true, \"user\": identity.external_id })))\n\
                  \x20       }\n\
-                 \x20       Ok(_) => (StatusCode::FORBIDDEN, Json(serde_json::json!({ \"error\": \"forbidden\" }))),\n\
+                 \x20       Ok(_) => {\n\
+                 \x20           tracing::warn!(user = %identity.external_id, \"policy denied /api/protected\");\n\
+                 \x20           (StatusCode::FORBIDDEN, Json(serde_json::json!({ \"error\": \"forbidden\" })))\n\
+                 \x20       }\n\
                  \x20       Err(err) => {\n\
                  \x20           tracing::error!(error = %err, \"policy evaluation failed\");\n\
                  \x20           (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ \"error\": \"policy_error\" })))\n\
@@ -282,7 +298,7 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
         actix_imports.push("mcp_actix_scope");
     }
     if has_ssf {
-        actix_imports.push("ssf_actix_scope");
+        actix_imports.push("configure_ssf_routes");
     }
     out.push_str(&format!(
         "use authkestra::actix::{{{}}};\n",
@@ -306,22 +322,25 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
         out.push_str("        .service(protected_resource)\n");
     }
     out.push_str(&format!("        .service(state.auth.{scope_call})"));
-    if has_op {
-        out.push_str("\n        .service(state.op_actix_scope())");
-    }
     if has_mcp {
         out.push_str(
             "\n        .service(mcp_actix_scope(\"/mcp\").wrap(from_fn(mcp_identity_handoff)))",
         );
     }
-    if has_ssf {
-        out.push_str("\n        .service(ssf_actix_scope(state.ssf_receiver.clone()))");
+    out.push_str(";\n");
+    if has_op {
+        // Registered directly on cfg (no empty scope prefix) so sibling /mcp and /ssf/events routes are not shadowed.
+        out.push_str("    state.configure_op_routes(cfg);\n");
     }
-    out.push_str(";\n}\n\n");
+    if has_ssf {
+        out.push_str("    configure_ssf_routes(cfg, state.ssf_receiver.clone());\n");
+    }
+    out.push_str("}\n\n");
 
     out.push_str(
         "#[get(\"/healthz\")]\n\
          pub async fn healthz() -> impl Responder {\n\
+         \x20   tracing::debug!(\"health check ok\");\n\
          \x20   HttpResponse::Ok().json(serde_json::json!({ \"status\": \"ok\" }))\n\
          }\n\n",
     );
@@ -335,7 +354,10 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
              \x20           tracing::debug!(user = %s.identity.external_id, \"authenticated /api/me\");\n\
              \x20           HttpResponse::Ok().json(serde_json::json!({ \"user\": s.identity.external_id }))\n\
              \x20       }\n\
-             \x20       None => HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" })),\n\
+             \x20       None => {\n\
+             \x20           tracing::debug!(\"unauthorized request to /api/me\");\n\
+             \x20           HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" }))\n\
+             \x20       }\n\
              \x20   }\n\
              }\n",
         );
@@ -348,7 +370,10 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
              \x20           tracing::debug!(sub = %claims.sub, \"authenticated /api/me\");\n\
              \x20           HttpResponse::Ok().json(serde_json::json!({ \"sub\": claims.sub }))\n\
              \x20       }\n\
-             \x20       None => HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" })),\n\
+             \x20       None => {\n\
+             \x20           tracing::debug!(\"unauthorized request to /api/me\");\n\
+             \x20           HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" }))\n\
+             \x20       }\n\
              \x20   }\n\
              }\n",
         );
@@ -363,6 +388,7 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
                  \x20   session: Option<AuthSession>,\n\
                  ) -> impl Responder {\n\
                  \x20   let Some(AuthSession(s)) = session else {\n\
+                 \x20       tracing::debug!(\"unauthorized request to /api/protected\");\n\
                  \x20       return HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" }));\n\
                  \x20   };\n\
                  \x20   match policy.authorize(&s.identity, \"read\", \"Resource::\\\"example\\\"\", None).await {\n\
@@ -370,7 +396,10 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
                  \x20           tracing::debug!(user = %s.identity.external_id, \"policy allowed /api/protected\");\n\
                  \x20           HttpResponse::Ok().json(serde_json::json!({ \"allowed\": true, \"user\": s.identity.external_id }))\n\
                  \x20       }\n\
-                 \x20       Ok(_) => HttpResponse::Forbidden().json(serde_json::json!({ \"error\": \"forbidden\" })),\n\
+                 \x20       Ok(_) => {\n\
+                 \x20           tracing::warn!(user = %s.identity.external_id, \"policy denied /api/protected\");\n\
+                 \x20           HttpResponse::Forbidden().json(serde_json::json!({ \"error\": \"forbidden\" }))\n\
+                 \x20       }\n\
                  \x20       Err(err) => {\n\
                  \x20           tracing::error!(error = %err, \"policy evaluation failed\");\n\
                  \x20           HttpResponse::InternalServerError().json(serde_json::json!({ \"error\": \"policy_error\" }))\n\
@@ -386,6 +415,7 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
                  \x20   auth: Option<AuthToken>,\n\
                  ) -> impl Responder {\n\
                  \x20   let Some(AuthToken(claims)) = auth else {\n\
+                 \x20       tracing::debug!(\"unauthorized request to /api/protected\");\n\
                  \x20       return HttpResponse::Unauthorized().json(serde_json::json!({ \"error\": \"unauthorized\" }));\n\
                  \x20   };\n\
                  \x20   let identity = claims.identity.unwrap_or_else(|| Identity {\n\
@@ -400,7 +430,10 @@ fn render_actix_routes(cfg: &ProjectConfig) -> String {
                  \x20           tracing::debug!(user = %identity.external_id, \"policy allowed /api/protected\");\n\
                  \x20           HttpResponse::Ok().json(serde_json::json!({ \"allowed\": true, \"user\": identity.external_id }))\n\
                  \x20       }\n\
-                 \x20       Ok(_) => HttpResponse::Forbidden().json(serde_json::json!({ \"error\": \"forbidden\" })),\n\
+                 \x20       Ok(_) => {\n\
+                 \x20           tracing::warn!(user = %identity.external_id, \"policy denied /api/protected\");\n\
+                 \x20           HttpResponse::Forbidden().json(serde_json::json!({ \"error\": \"forbidden\" }))\n\
+                 \x20       }\n\
                  \x20       Err(err) => {\n\
                  \x20           tracing::error!(error = %err, \"policy evaluation failed\");\n\
                  \x20           HttpResponse::InternalServerError().json(serde_json::json!({ \"error\": \"policy_error\" }))\n\

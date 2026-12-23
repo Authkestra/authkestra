@@ -241,6 +241,13 @@ impl ProjectConfig {
         self.mode.has_tokens() || self.has_cap(Capability::Op)
     }
 
+    /// Whether the generated config requires an HMAC `AUTHKESTRA_TOKEN_SECRET`.
+    /// OP scaffolds sign tokens asymmetrically with RS256 instead so `/jwks.json`
+    /// publishes a matching public key.
+    pub fn needs_hmac_token_secret(&self) -> bool {
+        self.effective_has_tokens() && !self.has_cap(Capability::Op)
+    }
+
     pub fn cargo_features(&self) -> Vec<&'static str> {
         let mut features = Vec::new();
         let mut seen = BTreeSet::new();
@@ -354,7 +361,7 @@ impl ProjectConfig {
             vars.push(("PORT", "3000"));
         }
 
-        if self.effective_has_tokens() {
+        if self.needs_hmac_token_secret() {
             vars.push((
                 "AUTHKESTRA_TOKEN_SECRET",
                 "replace-with-at-least-32-random-bytes",
@@ -446,6 +453,8 @@ impl ProjectConfig {
 
         if self.has_cap(Capability::Op) {
             vars.push(("AUTHKESTRA_OP_ISSUER", "http://localhost:3000"));
+            vars.push(("AUTHKESTRA_OP_SIGNING_KEY_PATH", "./op-signing-key.pem"));
+            vars.push(("AUTHKESTRA_OP_SIGNING_KID", "op-key-1"));
         }
 
         if self.has_cap(Capability::Ssf) {

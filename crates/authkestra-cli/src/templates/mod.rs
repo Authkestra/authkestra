@@ -50,6 +50,8 @@ pub(crate) fn toml_string(value: &str) -> String {
     toml::Value::String(value.to_string()).to_string()
 }
 
+/// Renders the modular `src/auth/` files (`mod.rs`, `config.rs`, `store.rs`, and `routes.rs`
+/// when an HTTP framework is selected).
 pub fn render_auth_files(cfg: &ProjectConfig) -> Vec<GeneratedFile> {
     let mut files = vec![
         GeneratedFile {
@@ -74,6 +76,7 @@ pub fn render_auth_files(cfg: &ProjectConfig) -> Vec<GeneratedFile> {
     files
 }
 
+/// Renders the files written by `ak init` (`src/auth/` modules plus `.env.example`).
 pub fn render_init_files(cfg: &ProjectConfig) -> Vec<GeneratedFile> {
     let mut files = render_auth_files(cfg);
     files.push(GeneratedFile {
@@ -83,6 +86,7 @@ pub fn render_init_files(cfg: &ProjectConfig) -> Vec<GeneratedFile> {
     files
 }
 
+/// Renders a full standalone Cargo project for `ak new` and `ak init --cargo-init`.
 pub fn render_new_files(
     project_name: &str,
     cfg: &ProjectConfig,

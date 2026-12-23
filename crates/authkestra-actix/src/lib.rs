@@ -63,7 +63,7 @@ pub use devsig::{AuthDeviceSignature, DeviceSignatureAuth};
 pub use mcp::{mcp_actix_scope, McpExt};
 
 #[cfg(feature = "ssf")]
-pub use ssf::ssf_actix_scope;
+pub use ssf::{configure_ssf_routes, ssf_actix_scope};
 
 #[cfg(feature = "policy")]
 pub use policy::AuthPolicyGuard;

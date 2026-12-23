@@ -167,15 +167,34 @@ fn scaffolded_projects_compile_across_matrix() {
         .unwrap_or_else(|| workspace_root.join("target"));
     let matrix_target_dir = base_target_dir.join("ak-scaffold-matrix");
 
-    let output = Command::new("cargo")
-        .current_dir(tmp.path())
-        .env("RUSTFLAGS", "-D warnings")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .env_remove("LLVM_PROFILE_FILE")
-        .args(["check", "--workspace", "--offline", "--target-dir"])
-        .arg(&matrix_target_dir)
-        .output()
-        .expect("failed to run cargo check on scaffold matrix");
+    let run_check = |offline: bool| {
+        let mut cmd = Command::new("cargo");
+        cmd.current_dir(tmp.path())
+            .env("RUSTFLAGS", "-D warnings")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("LLVM_PROFILE_FILE")
+            .args(["check", "--workspace"]);
+        if offline {
+            cmd.arg("--offline");
+        }
+        cmd.arg("--target-dir")
+            .arg(&matrix_target_dir)
+            .output()
+            .expect("failed to run cargo check on scaffold matrix")
+    };
+
+    let mut output = run_check(true);
+    if !output.status.success() && std::env::var_os("CARGO_NET_OFFLINE").is_none() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let cache_miss = stderr.contains("--offline")
+            || stderr.contains("offline mode")
+            || stderr.contains("not found in the cache")
+            || stderr.contains("failed to select a version")
+            || stderr.contains("no matching package");
+        if cache_miss {
+            output = run_check(false);
+        }
+    }
 
     assert!(
         output.status.success(),

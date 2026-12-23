@@ -1,6 +1,7 @@
 use super::engine_alias;
 use crate::config::{AuthMethod, Capability, Framework, ProjectConfig};
 
+/// Renders `src/auth/mod.rs` containing `AppState`, `build_engine`, capability builders, and startup helpers.
 pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
     let alias = engine_alias(cfg);
     let has_http = cfg.framework != Framework::None;
@@ -133,7 +134,8 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
         "_stores"
     };
     out.push_str(&format!(
-        "pub async fn build_engine(\n\
+        "/// Constructs the Authkestra [`{alias}`] from validated config and initialized stores.\n\
+         pub async fn build_engine(\n\
          \x20   {cfg_param}: &AppConfig,\n\
          \x20   {stores_param}: &store::AuthStores,\n\
          ) -> Result<{alias}, Box<dyn std::error::Error>> {{\n"
@@ -216,9 +218,12 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
 
     if has_op {
         out.push_str(
-            "    let token_manager = Arc::new(TokenManager::new(\n\
-             \x20       cfg.token_secret.as_bytes(),\n\
+            "    // Sign with a persistent RSA key so issued ID tokens match OpConfig::id_token_signing_alg (RS256)\n\
+             \x20   // and /jwks.json publishes the matching public verification key.\n\
+             \x20   let token_manager = Arc::new(TokenManager::new_asymmetric(\n\
+             \x20       &cfg.op_signing_key_pem,\n\
              \x20       Some(cfg.op_issuer.clone()),\n\
+             \x20       cfg.op_signing_kid.clone(),\n\
              \x20   )?);\n\
              \x20   let builder = builder.token_manager(token_manager);\n",
         );
@@ -296,7 +301,12 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
 
     if has_ssf {
         out.push_str(
-            "\npub fn build_ssf_receiver(cfg: &AppConfig) -> Result<Arc<PushReceiver>, Box<dyn std::error::Error>> {\n\
+            "\n/// Builds the SSF push receiver using `SSF_*` settings from [`AppConfig`].\n\
+             ///\n\
+             /// Note: `LoggingHandler` acknowledges delivered SETs with `202 Accepted` without\n\
+             /// persisting or acting on them. Replace it with a persistent event handler (or\n\
+             /// `SessionRevocationHandler`) before connecting a production SSF stream.\n\
+             pub fn build_ssf_receiver(cfg: &AppConfig) -> Result<Arc<PushReceiver>, Box<dyn std::error::Error>> {\n\
              \x20   use jsonwebtoken::{Algorithm, DecodingKey};\n\
              \x20   let (alg, key) = match cfg.ssf_algorithm.as_str() {\n\
              \x20       \"HS256\" => (Algorithm::HS256, DecodingKey::from_secret(cfg.ssf_verification_key.as_bytes())?),\n\
@@ -305,13 +315,17 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
              \x20       \"EdDSA\" => (Algorithm::EdDSA, DecodingKey::from_ed_pem(cfg.ssf_verification_key.as_bytes())?),\n\
              \x20       other => return Err(format!(\"unsupported SSF_ALGORITHM: {other}\").into()),\n\
              \x20   };\n\
+             \x20   let iat_leeway = std::time::Duration::from_secs(60);\n\
              \x20   let max_age = std::time::Duration::from_secs(3600);\n\
+             \x20   // Cover the full acceptance window including future-dated `iat` within leeway.\n\
+             \x20   let replay_ttl = max_age + iat_leeway * 2;\n\
              \x20   let verifier = SetVerifier::builder(&cfg.ssf_issuer)\n\
              \x20       .audience(&cfg.ssf_audience)\n\
              \x20       .algorithms([alg])\n\
              \x20       .key(key)\n\
+             \x20       .iat_leeway(iat_leeway)\n\
              \x20       .max_age(max_age)\n\
-             \x20       .replay_guard(Arc::new(InMemorySetReplayGuard::new(max_age)))\n\
+             \x20       .replay_guard(Arc::new(InMemorySetReplayGuard::new(replay_ttl)))\n\
              \x20       .build()?;\n\
              \x20   Ok(Arc::new(PushReceiver::new(Arc::new(verifier)).with_handler(Arc::new(LoggingHandler))))\n\
              }\n",
@@ -321,7 +335,8 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
     // High-level initialization entrypoint
     if has_http {
         out.push_str(
-            "\npub async fn build_state(cfg: &AppConfig) -> Result<AppState, Box<dyn std::error::Error>> {\n\
+            "\n/// Initializes stores, the engine, and all enabled capabilities into [`AppState`].\n\
+             pub async fn build_state(cfg: &AppConfig) -> Result<AppState, Box<dyn std::error::Error>> {\n\
              \x20   let stores = store::build_stores(cfg).await?;\n\
              \x20   let auth = build_engine(cfg, &stores).await?;\n",
         );
@@ -370,7 +385,8 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
         }
         out.push_str("}\n\n");
         out.push_str(
-            "pub async fn init_runtime(cfg: &AppConfig) -> Result<AuthRuntime, Box<dyn std::error::Error>> {\n\
+            "/// Initializes stores, the engine, and all enabled capabilities for headless usage.\n\
+             pub async fn init_runtime(cfg: &AppConfig) -> Result<AuthRuntime, Box<dyn std::error::Error>> {\n\
              \x20   let stores = store::build_stores(cfg).await?;\n\
              \x20   let engine = build_engine(cfg, &stores).await?;\n",
         );

@@ -1,6 +1,7 @@
 use super::{needs_sql_migrations, needs_sql_session_store};
 use crate::config::{Capability, ProjectConfig, StoreBackend};
 
+/// Renders `src/auth/store.rs` containing storage backends, shared SQL pool setup, and migrations.
 pub fn render_store_rs(cfg: &ProjectConfig) -> String {
     let has_sessions = cfg.effective_has_sessions();
     let has_creds = cfg.has_sql_credential_method();
@@ -63,31 +64,52 @@ pub fn render_store_rs(cfg: &ProjectConfig) -> String {
         );
         if cfg.store == StoreBackend::Sqlite {
             out.push_str(
-                "    let mut max_connections = cfg.db_max_connections;\n\
-                 \x20   if cfg.database_url.contains(\":memory:\") && max_connections > 1 {\n\
+                "    let is_memory = cfg.database_url.contains(\":memory:\");\n\
+                 \x20   let mut max_connections = cfg.db_max_connections;\n\
+                 \x20   if is_memory && max_connections > 1 {\n\
                  \x20       tracing::warn!(\n\
                  \x20           \"SQLite :memory: requires a single pooled connection; clamping max_connections to 1\"\n\
                  \x20       );\n\
                  \x20       max_connections = 1;\n\
-                 \x20   }\n",
+                 \x20   }\n\
+                 \x20   let mut opts = sqlx::sqlite::SqlitePoolOptions::new()\n\
+                 \x20       .max_connections(max_connections)\n\
+                 \x20       .acquire_timeout(Duration::from_secs(cfg.db_acquire_timeout_secs));\n\
+                 \x20   if is_memory {\n\
+                 \x20       // Keep the single in-memory connection alive for the process lifetime so\n\
+                 \x20       // sqlx does not discard the database on idle timeout, max lifetime, or acquire cancellation.\n\
+                 \x20       opts = opts\n\
+                 \x20           .min_connections(1)\n\
+                 \x20           .idle_timeout(None)\n\
+                 \x20           .max_lifetime(None)\n\
+                 \x20           .test_before_acquire(false);\n\
+                 \x20   }\n\
+                 \x20   let pool = opts.connect(&cfg.database_url).await?;\n\
+                 \x20   tracing::info!(\n\
+                 \x20       max_connections,\n\
+                 \x20       acquire_timeout_secs = cfg.db_acquire_timeout_secs,\n\
+                 \x20       \"connected SQL connection pool\"\n\
+                 \x20   );\n\
+                 \x20   Ok(pool)\n\
+                 }\n\n",
             );
         } else {
-            out.push_str("    let max_connections = cfg.db_max_connections;\n");
+            out.push_str(&format!(
+                "    let max_connections = cfg.db_max_connections;\n\
+                 \x20   let pool = {pool_opts}::new()\n\
+                 \x20       .max_connections(max_connections)\n\
+                 \x20       .acquire_timeout(Duration::from_secs(cfg.db_acquire_timeout_secs))\n\
+                 \x20       .connect(&cfg.database_url)\n\
+                 \x20       .await?;\n\
+                 \x20   tracing::info!(\n\
+                 \x20       max_connections,\n\
+                 \x20       acquire_timeout_secs = cfg.db_acquire_timeout_secs,\n\
+                 \x20       \"connected SQL connection pool\"\n\
+                 \x20   );\n\
+                 \x20   Ok(pool)\n\
+                 }}\n\n"
+            ));
         }
-        out.push_str(&format!(
-            "    let pool = {pool_opts}::new()\n\
-             \x20       .max_connections(max_connections)\n\
-             \x20       .acquire_timeout(Duration::from_secs(cfg.db_acquire_timeout_secs))\n\
-             \x20       .connect(&cfg.database_url)\n\
-             \x20       .await?;\n\
-             \x20   tracing::info!(\n\
-             \x20       max_connections,\n\
-             \x20       acquire_timeout_secs = cfg.db_acquire_timeout_secs,\n\
-             \x20       \"connected SQL connection pool\"\n\
-             \x20   );\n\
-             \x20   Ok(pool)\n\
-             }}\n\n"
-        ));
 
         // migrate_database
         out.push_str(
@@ -223,6 +245,13 @@ pub fn render_store_rs(cfg: &ProjectConfig) -> String {
         }
         StoreBackend::Postgres | StoreBackend::Sqlite | StoreBackend::Mysql => {
             let (_, _, db_marker) = sql_types(cfg.store);
+            if cfg.store == StoreBackend::Sqlite {
+                out.push_str(
+                    "    if !cfg.auto_migrate && cfg.database_url.contains(\":memory:\") {\n\
+                     \x20       return Err(\"AUTHKESTRA_AUTO_MIGRATE=false cannot be used with an ephemeral SQLite :memory: database; use a file-backed DATABASE_URL or enable auto-migrations\".into());\n\
+                     \x20   }\n",
+                );
+            }
             out.push_str(
                 "    let pool = connect_pool(cfg).await?;\n\
                  \x20   if cfg.auto_migrate {\n\

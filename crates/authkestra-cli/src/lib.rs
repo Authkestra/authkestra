@@ -33,6 +33,37 @@ pub fn write_files(
     dry_run: bool,
     force: bool,
 ) -> Result<WriteReport, io::Error> {
+    // Detect legacy single-file modules (e.g. `src/auth.rs`) before writing `src/auth/mod.rs`
+    // so `mod auth;` does not fail to compile with rustc E0761. Never delete them silently.
+    let mut legacy_conflicts = Vec::new();
+    for file in files {
+        let rel = Path::new(&file.path);
+        if rel.file_name().and_then(|n| n.to_str()) == Some("mod.rs") {
+            if let Some(parent) = rel.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let legacy = base_dir.join(parent.with_extension("rs"));
+                    if legacy.exists() {
+                        legacy_conflicts.push(legacy);
+                    }
+                }
+            }
+        }
+    }
+
+    if !legacy_conflicts.is_empty() && !dry_run {
+        let list = legacy_conflicts
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "conflicting legacy module file(s) found: {list}. Move or remove the legacy file(s) before scaffolding the modular layout to avoid rustc E0761."
+            ),
+        ));
+    }
+
     let mut conflicts = Vec::new();
     for file in files {
         let dest = base_dir.join(&file.path);
@@ -57,7 +88,13 @@ pub fn write_files(
 
     let mut written = Vec::new();
     let mut created: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    let skipped = if dry_run { conflicts } else { Vec::new() };
+    let skipped = if dry_run {
+        let mut all = legacy_conflicts;
+        all.extend(conflicts);
+        all
+    } else {
+        Vec::new()
+    };
 
     for file in files {
         let dest = base_dir.join(&file.path);

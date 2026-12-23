@@ -1,10 +1,21 @@
-use crate::config::{Framework, ProjectConfig};
+use crate::config::{Framework, ProjectConfig, StoreBackend};
 
+/// Renders `src/main.rs` for Axum, Actix, or headless Engine-only projects.
 pub fn render_main_rs(cfg: &ProjectConfig) -> String {
     let mut out = String::new();
     out.push_str("mod auth;\n\n");
 
-    let migrate_block = if cfg.store.is_sql() {
+    let migrate_block = if cfg.store == StoreBackend::Sqlite {
+        "    if std::env::args().any(|arg| arg == \"--migrate\") {\n\
+         \x20       if cfg.database_url.contains(\":memory:\") {\n\
+         \x20           return Err(\"cannot run standalone --migrate against an ephemeral SQLite :memory: database; configure a file-backed DATABASE_URL\".into());\n\
+         \x20       }\n\
+         \x20       let pool = auth::store::connect_pool(&cfg).await?;\n\
+         \x20       auth::store::migrate_database(&pool).await?;\n\
+         \x20       tracing::info!(\"database migrations completed\");\n\
+         \x20       return Ok(());\n\
+         \x20   }\n\n"
+    } else if cfg.store.is_sql() {
         "    if std::env::args().any(|arg| arg == \"--migrate\") {\n\
          \x20       let pool = auth::store::connect_pool(&cfg).await?;\n\
          \x20       auth::store::migrate_database(&pool).await?;\n\

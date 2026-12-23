@@ -512,6 +512,13 @@ pub async fn actix_complete_challenge_handler(
 
 pub trait OpExt {
     fn op_actix_scope(&self) -> actix_web::Scope;
+
+    /// Registers OP routes directly on `cfg` without an empty `web::scope("")` prefix.
+    ///
+    /// Prefer this over [`OpExt::op_actix_scope`] when mounting sibling services such as
+    /// `mcp_actix_scope("/mcp")` or [`crate::ssf::configure_ssf_routes`], because an empty
+    /// prefix scope intercepts unrelated paths before subsequent services are evaluated.
+    fn configure_op_routes(&self, cfg: &mut web::ServiceConfig);
 }
 
 impl<T> OpExt for T {
@@ -540,6 +547,32 @@ impl<T> OpExt for T {
                 web::post().to(actix_complete_challenge_handler),
             )
             .route("/reissue", web::post().to(actix_reissue_start_handler))
+    }
+
+    fn configure_op_routes(&self, cfg: &mut web::ServiceConfig) {
+        cfg.route("/jwks.json", web::get().to(actix_jwks_handler))
+            .route(
+                "/.well-known/openid-configuration",
+                web::get().to(actix_discovery_handler),
+            )
+            .route("/authorize", web::get().to(actix_authorize_handler))
+            .route(
+                "/device_authorization",
+                web::post().to(actix_device_authorization_handler),
+            )
+            .route("/token", web::post().to(actix_token_handler))
+            .route("/userinfo", web::get().to(actix_userinfo_handler))
+            .route("/userinfo", web::post().to(actix_userinfo_handler))
+            .route(
+                "/device/verify",
+                web::post().to(actix_device_verify_handler),
+            )
+            .route("/enrol", web::post().to(actix_enrol_start_handler))
+            .route(
+                "/enrol/complete",
+                web::post().to(actix_complete_challenge_handler),
+            )
+            .route("/reissue", web::post().to(actix_reissue_start_handler));
     }
 }
 
@@ -639,5 +672,75 @@ mod attestation_error_tests {
         let body = actix_web::body::to_bytes(resp.into_body()).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json, serde_json::json!({ "error": "device_revoked" }));
+    }
+}
+
+#[cfg(all(test, feature = "op", feature = "mcp", feature = "ssf"))]
+mod coexistence_tests {
+    use super::*;
+    use actix_web::{test, App};
+    use authkestra_engine::store::memory::MemoryStore;
+    use authkestra_mcp::McpRouter;
+    use authkestra_ssf::{LoggingHandler, PushReceiver, SetVerifier};
+    use jsonwebtoken::{Algorithm, DecodingKey};
+
+    #[actix_web::test]
+    async fn op_mcp_and_ssf_routes_coexist_without_shadowing() {
+        let op_config = OpConfig {
+            issuer: "http://localhost:3000".to_string(),
+            scopes_supported: vec!["openid".to_string()],
+            response_types_supported: vec!["code".to_string()],
+            grant_types_supported: vec!["authorization_code".to_string()],
+            id_token_signing_alg: "RS256".to_string(),
+            authorization_code_ttl_secs: 60,
+            access_token_ttl_secs: 3600,
+            device_code_ttl_secs: 300,
+            token_exchange_enabled: false,
+        };
+        let mcp = Arc::new(
+            McpRouter::builder(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new())).build(),
+        );
+        let verifier = SetVerifier::builder("https://idp.example.com/")
+            .audience("http://localhost:3000/ssf/events")
+            .algorithms([Algorithm::HS256])
+            .key(DecodingKey::from_secret(b"test-secret").expect("valid secret"))
+            .build()
+            .expect("valid verifier");
+        let receiver =
+            Arc::new(PushReceiver::new(Arc::new(verifier)).with_handler(Arc::new(LoggingHandler)));
+
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(op_config))
+                .app_data(web::Data::new(mcp))
+                .configure(|cfg| {
+                    ().configure_op_routes(cfg);
+                    crate::ssf::configure_ssf_routes(cfg, receiver.clone());
+                })
+                .service(crate::mcp::mcp_actix_scope("/mcp")),
+        )
+        .await;
+
+        let req_op = test::TestRequest::get()
+            .uri("/.well-known/openid-configuration")
+            .to_request();
+        let resp_op = test::call_service(&app, req_op).await;
+        assert_eq!(resp_op.status(), actix_web::http::StatusCode::OK);
+
+        let req_mcp = test::TestRequest::post()
+            .uri("/mcp")
+            .insert_header(("content-type", "application/json"))
+            .set_payload(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .to_request();
+        let resp_mcp = test::call_service(&app, req_mcp).await;
+        assert_eq!(resp_mcp.status(), actix_web::http::StatusCode::OK);
+
+        let req_ssf = test::TestRequest::post()
+            .uri("/ssf/events")
+            .insert_header(("content-type", "text/plain"))
+            .set_payload("not-a-set")
+            .to_request();
+        let resp_ssf = test::call_service(&app, req_ssf).await;
+        assert_eq!(resp_ssf.status(), actix_web::http::StatusCode::BAD_REQUEST);
     }
 }

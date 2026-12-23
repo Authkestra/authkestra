@@ -1,9 +1,10 @@
 use crate::config::{AuthMethod, Capability, Framework, ProjectConfig, StoreBackend};
 
+/// Renders `src/auth/config.rs` containing `AppConfig::from_env()` and `ConfigError`.
 pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     let has_http = cfg.framework != Framework::None;
     let has_sessions = cfg.effective_has_sessions();
-    let has_tokens = cfg.effective_has_tokens();
+    let has_hmac_secret = cfg.needs_hmac_token_secret();
     let is_sql = cfg.store.is_sql();
     let is_sqlite = cfg.store == StoreBackend::Sqlite;
     let is_redis = cfg.store == StoreBackend::Redis;
@@ -15,7 +16,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     let has_op = cfg.has_cap(Capability::Op);
     let has_ssf = cfg.has_cap(Capability::Ssf);
 
-    let needs_required_var = has_tokens
+    let needs_required_var = has_hmac_secret
         || (is_sql && !is_sqlite)
         || has_github
         || has_google
@@ -64,7 +65,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     if has_sessions {
         out.push_str("    pub secure_cookies: bool,\n");
     }
-    if has_tokens {
+    if has_hmac_secret {
         out.push_str("    pub token_secret: String,\n");
     }
     if is_redis {
@@ -103,6 +104,8 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     }
     if has_op {
         out.push_str("    pub op_issuer: String,\n");
+        out.push_str("    pub op_signing_key_pem: Vec<u8>,\n");
+        out.push_str("    pub op_signing_kid: Option<String>,\n");
     }
     if has_ssf {
         out.push_str("    pub ssf_issuer: String,\n");
@@ -114,7 +117,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
 
     let has_any_env = has_http
         || has_sessions
-        || has_tokens
+        || has_hmac_secret
         || is_redis
         || is_sql
         || has_github
@@ -126,7 +129,11 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
         || has_ssf;
 
     out.push_str("impl AppConfig {\n");
-    out.push_str("    pub fn from_env() -> Result<Self, ConfigError> {\n");
+    out.push_str(
+        "    /// Loads and validates runtime configuration from environment variables,\n\
+         \x20   /// returning all missing or invalid entries in [`ConfigError`].\n\
+         \x20   pub fn from_env() -> Result<Self, ConfigError> {\n",
+    );
     if has_any_env {
         out.push_str("        let mut errors = Vec::new();\n\n");
     } else {
@@ -142,7 +149,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
             "        let secure_cookies = parse_bool_var(\"AUTHKESTRA_SECURE_COOKIES\", true, &mut errors);\n",
         );
     }
-    if has_tokens {
+    if has_hmac_secret {
         out.push_str(
             "        let token_secret = required_var(\"AUTHKESTRA_TOKEN_SECRET\", &mut errors);\n\
              \x20       if !token_secret.is_empty()\n\
@@ -226,7 +233,32 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     }
     if has_op {
         out.push_str(
-            "        let op_issuer = optional_var(\"AUTHKESTRA_OP_ISSUER\", \"http://localhost:3000\");\n",
+            "        let op_issuer = optional_var(\"AUTHKESTRA_OP_ISSUER\", \"http://localhost:3000\");\n\
+             \x20       let op_signing_kid = std::env::var(\"AUTHKESTRA_OP_SIGNING_KID\")\n\
+             \x20           .ok()\n\
+             \x20           .map(|v| v.trim().to_string())\n\
+             \x20           .filter(|v| !v.is_empty());\n\
+             \x20       let op_signing_key_pem = match (\n\
+             \x20           std::env::var(\"AUTHKESTRA_OP_SIGNING_KEY_PEM\").ok().filter(|v| !v.trim().is_empty()),\n\
+             \x20           std::env::var(\"AUTHKESTRA_OP_SIGNING_KEY_PATH\").ok().filter(|v| !v.trim().is_empty()),\n\
+             \x20       ) {\n\
+             \x20           (Some(inline_pem), _) => inline_pem.replace(\"\\\\n\", \"\\n\").into_bytes(),\n\
+             \x20           (None, Some(path)) => match std::fs::read(&path) {\n\
+             \x20               Ok(bytes) if !bytes.is_empty() => bytes,\n\
+             \x20               Ok(_) => {\n\
+             \x20                   errors.push(format!(\"AUTHKESTRA_OP_SIGNING_KEY_PATH '{path}' is empty\"));\n\
+             \x20                   Vec::new()\n\
+             \x20               }\n\
+             \x20               Err(err) => {\n\
+             \x20                   errors.push(format!(\"failed to read AUTHKESTRA_OP_SIGNING_KEY_PATH '{path}': {err}\"));\n\
+             \x20                   Vec::new()\n\
+             \x20               }\n\
+             \x20           },\n\
+             \x20           (None, None) => {\n\
+             \x20               errors.push(\"either AUTHKESTRA_OP_SIGNING_KEY_PEM or AUTHKESTRA_OP_SIGNING_KEY_PATH is required for RS256 OP signing\".to_string());\n\
+             \x20               Vec::new()\n\
+             \x20           }\n\
+             \x20       };\n",
         );
     }
     if has_ssf {
@@ -258,7 +290,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     if has_sessions {
         out.push_str("            secure_cookies,\n");
     }
-    if has_tokens {
+    if has_hmac_secret {
         out.push_str("            token_secret,\n");
     }
     if is_redis {
@@ -301,6 +333,8 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     }
     if has_op {
         out.push_str("            op_issuer,\n");
+        out.push_str("            op_signing_key_pem,\n");
+        out.push_str("            op_signing_kid,\n");
     }
     if has_ssf {
         out.push_str("            ssf_issuer,\n");
