@@ -625,6 +625,7 @@ dependencies = [
  "owo-colors",
  "tempfile",
  "toml",
+ "tracing",
 ]
 
 [[package]]

@@ -56,7 +56,7 @@ fn cargo_add_includes_store_sqlx_for_op_with_sql_and_jsonwebtoken_for_ssf() {
 }
 
 #[test]
-fn existing_project_sql_session_init_suggests_time_dependency() {
+fn existing_project_sql_init_suggests_direct_dependencies() {
     for store in [
         StoreBackend::Sqlite,
         StoreBackend::Postgres,
@@ -69,13 +69,56 @@ fn existing_project_sql_session_init_suggests_time_dependency() {
             ..Default::default()
         };
         assert!(render_store_rs(&cfg).contains("time::OffsetDateTime::now_utc()"));
-        assert!(cfg.cargo_add_command().contains("cargo add time@0.3"));
+        let cmd = cfg.cargo_add_command();
+        let driver = store.sqlx_driver().unwrap();
+        assert!(cmd.contains(&format!(
+            "cargo add sqlx@0.8 --features runtime-tokio,{driver},time,json"
+        )));
+        assert!(cmd.contains("cargo add async-trait@0.1"));
+        assert!(cmd.contains("cargo add time@0.3"));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = "[package]\nname = \"existing-demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nchrono = \"0.4\"\n";
+        std::fs::write(tmp.path().join("Cargo.toml"), manifest).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_ak"))
+            .args([
+                "init",
+                "--dir",
+                tmp.path().to_str().unwrap(),
+                "--framework",
+                "axum",
+                "--mode",
+                "sessions",
+                "--store",
+                store.as_str(),
+                "--yes",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.contains(&format!(
+            "cargo add sqlx@0.8 --features runtime-tokio,{driver},time,json"
+        )));
+        assert!(stdout.contains("cargo add async-trait@0.1"));
+        assert!(stdout.contains("cargo add time@0.3"));
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("Cargo.toml")).unwrap(),
+            manifest
+        );
     }
     let cfg = ProjectConfig {
         store: StoreBackend::Memory,
         ..Default::default()
     };
-    assert!(!cfg.cargo_add_command().contains("cargo add time@0.3"));
+    let cmd = cfg.cargo_add_command();
+    assert!(!cmd.contains("cargo add sqlx@"));
+    assert!(!cmd.contains("cargo add async-trait@"));
+    assert!(!cmd.contains("cargo add time@0.3"));
 }
 
 #[test]

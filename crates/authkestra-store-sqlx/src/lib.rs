@@ -320,6 +320,20 @@ async fn ensure_mysql_column(
     Ok(())
 }
 
+// SQLite stores SQLx UTC timestamps as RFC 3339 text. Chrono may emit
+// +00:00 and 0/3/6/9 fractional digits, while time emits Z and variable
+// precision. Build an order-preserving key with exactly nine fractional
+// digits, without floating-point or SQLite date functions (millisecond
+// precision). Call only with fixed SQL column names or placeholders.
+fn sqlite_utc_timestamp_key(value: &str) -> String {
+    format!(
+        "(substr({value}, 1, 19) || substr(
+         CASE WHEN substr({value}, 20, 1) = '.' THEN
+           replace(replace(substr({value}, 21), 'Z', ''), '+00:00', '')
+         ELSE '' END || '000000000', 1, 9))"
+    )
+}
+
 macro_rules! impl_opstore_sql {
     (
         $backend:path,
@@ -510,11 +524,10 @@ macro_rules! impl_opstore_sql {
                 conn: &mut Conn,
                 token: &str,
             ) -> Result<Option<RefreshToken>, authkestra_engine::store::StoreError> {
-            // SQLx's time encoder emits Z for UTC, while older chrono
-            // rows may use +00:00. Normalize before SQLite text comparison.
+            // Normalize suffix and fractional precision for SQLite UTC text.
             let p2 = $placeholder_fmt(2);
             let expiry_predicate = if $feature == "sqlite" {
-                format!("replace(expires_at, 'Z', '+00:00') > replace({p2}, 'Z', '+00:00')")
+                format!("{} > {}", sqlite_utc_timestamp_key("expires_at"), sqlite_utc_timestamp_key(&p2))
             } else {
                 format!("expires_at > {p2}")
             };
@@ -1386,11 +1399,14 @@ impl_opstore_sql! {
     ) -> Result<bool, authkestra_engine::store::StoreError> {
         // See the Postgres implementation; SQLite's upsert has the same
         // pre-update read semantics for the qualified column.
-        let res = sqlx::query(
+        let stored_expiry = sqlite_utc_timestamp_key("authkestra_oauth_dpop_jti.expires_at");
+        let now = sqlite_utc_timestamp_key("?3");
+        let query = format!(
             "INSERT INTO authkestra_oauth_dpop_jti (jti, expires_at) VALUES (?1, ?2) \
              ON CONFLICT (jti) DO UPDATE SET expires_at = ?2 \
-             WHERE replace(authkestra_oauth_dpop_jti.expires_at, 'Z', '+00:00') <= replace(?3, 'Z', '+00:00')",
-        )
+             WHERE {stored_expiry} <= {now}"
+        );
+        let res = sqlx::query(&query)
         .bind(jti)
         .bind(expires_at.to_offset(time::UtcOffset::UTC))
         .bind(time::OffsetDateTime::now_utc())
@@ -2732,17 +2748,47 @@ mod sqlite_tests {
             .await
             .unwrap());
 
-        let expired: bool =
-            sqlx::query_scalar("SELECT replace(?1, 'Z', '+00:00') <= replace(?2, 'Z', '+00:00')")
-                .bind("2025-01-02T03:04:05.5+00:00")
-                .bind("2025-01-02T03:04:05Z")
+        let left = sqlite_utc_timestamp_key("?1");
+        let right = sqlite_utc_timestamp_key("?2");
+        let query = format!("SELECT {left} > {right}, {left} <= {right}");
+        // Check the exact strict refresh and inclusive reclaim predicates,
+        // with both encoder formats, at equality and one nanosecond apart.
+        for (lhs, rhs, fresh) in [
+            (
+                "2025-01-02T03:04:05.000000010+00:00",
+                "2025-01-02T03:04:05.00000001Z",
+                false,
+            ),
+            (
+                "2025-01-02T03:04:05.000000011+00:00",
+                "2025-01-02T03:04:05.00000001Z",
+                true,
+            ),
+            (
+                "2025-01-02T03:04:05.000000009+00:00",
+                "2025-01-02T03:04:05.00000001Z",
+                false,
+            ),
+            ("2025-01-02T03:04:05.5+00:00", "2025-01-02T03:04:05Z", true),
+            (
+                "2025-01-02T03:04:05Z",
+                "2025-01-02T03:04:05.000000000+00:00",
+                false,
+            ),
+            (
+                "2025-01-02T03:04:05.999999999Z",
+                "2025-01-02T03:04:06+00:00",
+                false,
+            ),
+        ] {
+            let (is_fresh, reclaimable): (bool, bool) = sqlx::query_as(&query)
+                .bind(lhs)
+                .bind(rhs)
                 .fetch_one(&store.pool)
                 .await
                 .unwrap();
-        assert!(
-            !expired,
-            "a future fractional timestamp must not be reclaimed"
-        );
+            assert_eq!((is_fresh, reclaimable), (fresh, !fresh), "{lhs} vs {rhs}");
+        }
     }
 
     /// The guarantee the single-statement upsert exists for. A
