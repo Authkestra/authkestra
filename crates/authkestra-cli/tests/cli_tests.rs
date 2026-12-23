@@ -56,6 +56,29 @@ fn cargo_add_includes_store_sqlx_for_op_with_sql_and_jsonwebtoken_for_ssf() {
 }
 
 #[test]
+fn existing_project_sql_session_init_suggests_time_dependency() {
+    for store in [
+        StoreBackend::Sqlite,
+        StoreBackend::Postgres,
+        StoreBackend::Mysql,
+    ] {
+        let cfg = ProjectConfig {
+            framework: Framework::Axum,
+            mode: AuthMode::Sessions,
+            store,
+            ..Default::default()
+        };
+        assert!(render_store_rs(&cfg).contains("time::OffsetDateTime::now_utc()"));
+        assert!(cfg.cargo_add_command().contains("cargo add time@0.3"));
+    }
+    let cfg = ProjectConfig {
+        store: StoreBackend::Memory,
+        ..Default::default()
+    };
+    assert!(!cfg.cargo_add_command().contains("cargo add time@0.3"));
+}
+
+#[test]
 fn prompt_parses_interactive_selections_and_defaults() {
     let input = "2\n3\n3\n1,5\n1,2\n";
     let mut reader = Cursor::new(input);

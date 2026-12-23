@@ -495,7 +495,7 @@ macro_rules! impl_opstore_sql {
                 .bind(token.client_id)
                 .bind(identity_json)
                 .bind(token.scope)
-                .bind(token.expires_at)
+                .bind(token.expires_at.to_offset(time::UtcOffset::UTC))
                 .bind(token.jkt)
                 .execute(&mut *conn)
                 .await
@@ -1392,7 +1392,7 @@ impl_opstore_sql! {
              WHERE replace(authkestra_oauth_dpop_jti.expires_at, 'Z', '+00:00') <= replace(?3, 'Z', '+00:00')",
         )
         .bind(jti)
-        .bind(expires_at)
+        .bind(expires_at.to_offset(time::UtcOffset::UTC))
         .bind(time::OffsetDateTime::now_utc())
         .execute(&mut *conn)
         .await
@@ -2650,6 +2650,56 @@ mod sqlite_tests {
                 .unwrap(),
             "an expired jti must be reclaimable"
         );
+    }
+
+    #[tokio::test]
+    async fn test_sqlite_non_utc_expiries_are_compared_as_instants() {
+        use authkestra_op::store::OpStore;
+        let mut store = setup_db().await;
+        sqlx::query(
+            "INSERT INTO authkestra_oauth_clients
+             (client_id, client_secret_hash, require_pkce, redirect_uris, grant_types, scopes, allowed_audiences)
+             VALUES (?, ?, ?, ?, ?, ?, ?)"
+        )
+        .bind("offset-client")
+        .bind("hash")
+        .bind(true)
+        .bind(sqlx::types::Json(vec!["http://localhost/cb"]))
+        .bind(sqlx::types::Json(vec!["authorization_code"]))
+        .bind(sqlx::types::Json(vec!["openid"]))
+        .bind(sqlx::types::Json(vec!["aud"]))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+        let now = OffsetDateTime::now_utc();
+        let future =
+            (now + Duration::minutes(1)).to_offset(time::UtcOffset::from_hms(-5, 0, 0).unwrap());
+        let past =
+            (now - Duration::minutes(1)).to_offset(time::UtcOffset::from_hms(5, 0, 0).unwrap());
+        for (key, expiry, fresh) in [
+            ("offset-future", future, true),
+            ("offset-past", past, false),
+        ] {
+            let token = RefreshToken::new(
+                key.into(),
+                "offset-client".into(),
+                test_identity(),
+                "openid".into(),
+                expiry,
+                None,
+            );
+            store.store_token(token).await.unwrap();
+            assert_eq!(store.get_token(key).await.unwrap().is_some(), fresh);
+            assert!(store.check_and_record_dpop_jti(key, expiry).await.unwrap());
+            assert_eq!(
+                store
+                    .check_and_record_dpop_jti(key, now + Duration::minutes(1))
+                    .await
+                    .unwrap(),
+                !fresh,
+            );
+        }
     }
 
     /// Existing UTC rows must survive switching from chrono's numeric offset

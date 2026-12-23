@@ -300,6 +300,9 @@ impl ProjectConfig {
             "cargo add authkestra --features {}",
             self.cargo_features().join(",")
         );
+        if self.store.is_sql() && self.effective_has_sessions() {
+            cmd.push_str("\ncargo add time@0.3");
+        }
         if self.has_cap(Capability::Op) {
             if let Some(driver) = self.store.sqlx_driver() {
                 cmd.push_str(&format!(
