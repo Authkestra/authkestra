@@ -227,6 +227,20 @@ impl ProjectConfig {
         self.has_auth(AuthMethod::Webauthn) || self.has_auth(AuthMethod::Totp)
     }
 
+    /// Whether the generated engine needs a session store (explicitly requested
+    /// via `--mode`, or implied by capabilities such as OP whose adapter routes
+    /// require `AkEngine`).
+    pub fn effective_has_sessions(&self) -> bool {
+        self.mode.has_sessions() || self.has_cap(Capability::Op)
+    }
+
+    /// Whether the generated engine needs a token manager (explicitly requested
+    /// via `--mode`, or implied by capabilities such as OP whose adapter routes
+    /// require `AkEngine`).
+    pub fn effective_has_tokens(&self) -> bool {
+        self.mode.has_tokens() || self.has_cap(Capability::Op)
+    }
+
     pub fn cargo_features(&self) -> Vec<&'static str> {
         let mut features = Vec::new();
         let mut seen = BTreeSet::new();
@@ -254,6 +268,13 @@ impl ProjectConfig {
             push("memory");
         }
 
+        // `PolicyGuard` and `AuthPolicyGuard` live under `authkestra::resource`
+        // and the adapter `policy` feature, so enable `resource` whenever Policy
+        // is selected.
+        if self.has_cap(Capability::Policy) {
+            push("resource");
+        }
+
         // Recovery codes and OP with Memory store also benefit from explicit `memory`,
         // already handled when store == Memory.
         for method in &self.auth_methods {
@@ -268,16 +289,21 @@ impl ProjectConfig {
     }
 
     pub fn cargo_add_command(&self) -> String {
-        let base = format!(
+        let mut cmd = format!(
             "cargo add authkestra --features {}",
             self.cargo_features().join(",")
         );
         if self.has_cap(Capability::Op) {
             if let Some(driver) = self.store.sqlx_driver() {
-                return format!("{base}\ncargo add authkestra-store-sqlx --features {driver}");
+                cmd.push_str(&format!(
+                    "\ncargo add authkestra-store-sqlx --features {driver}"
+                ));
             }
         }
-        base
+        if self.has_cap(Capability::Ssf) {
+            cmd.push_str("\ncargo add jsonwebtoken --features rust_crypto");
+        }
+        cmd
     }
 
     fn cli_flags(&self) -> String {
@@ -324,17 +350,18 @@ impl ProjectConfig {
         let mut vars = Vec::new();
 
         if self.framework != Framework::None {
+            vars.push(("HOST", "127.0.0.1"));
             vars.push(("PORT", "3000"));
         }
 
-        if self.mode.has_tokens() {
+        if self.effective_has_tokens() {
             vars.push((
                 "AUTHKESTRA_TOKEN_SECRET",
                 "replace-with-at-least-32-random-bytes",
             ));
         }
 
-        if self.mode.has_sessions() {
+        if self.effective_has_sessions() {
             vars.push(("AUTHKESTRA_SECURE_COOKIES", "false"));
         }
 
@@ -347,12 +374,21 @@ impl ProjectConfig {
                     "DATABASE_URL",
                     "postgres://postgres:postgres@localhost:5432/app",
                 ));
+                vars.push(("DB_MAX_CONNECTIONS", "5"));
+                vars.push(("DB_ACQUIRE_TIMEOUT_SECS", "10"));
+                vars.push(("AUTHKESTRA_AUTO_MIGRATE", "true"));
             }
             StoreBackend::Sqlite => {
                 vars.push(("DATABASE_URL", "sqlite://./authkestra.db?mode=rwc"));
+                vars.push(("DB_MAX_CONNECTIONS", "5"));
+                vars.push(("DB_ACQUIRE_TIMEOUT_SECS", "10"));
+                vars.push(("AUTHKESTRA_AUTO_MIGRATE", "true"));
             }
             StoreBackend::Mysql => {
                 vars.push(("DATABASE_URL", "mysql://root:root@localhost:3306/app"));
+                vars.push(("DB_MAX_CONNECTIONS", "5"));
+                vars.push(("DB_ACQUIRE_TIMEOUT_SECS", "10"));
+                vars.push(("AUTHKESTRA_AUTO_MIGRATE", "true"));
             }
             StoreBackend::Memory => {}
         }
@@ -410,6 +446,13 @@ impl ProjectConfig {
 
         if self.has_cap(Capability::Op) {
             vars.push(("AUTHKESTRA_OP_ISSUER", "http://localhost:3000"));
+        }
+
+        if self.has_cap(Capability::Ssf) {
+            vars.push(("SSF_ISSUER", "https://idp.example.com/"));
+            vars.push(("SSF_AUDIENCE", "http://localhost:3000/ssf/events"));
+            vars.push(("SSF_ALGORITHM", "HS256"));
+            vars.push(("SSF_VERIFICATION_KEY", "replace-with-ssf-verification-key"));
         }
 
         vars

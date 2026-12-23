@@ -443,7 +443,7 @@ pub fn print_outro_add<W: Write>(out: &mut W, plan: &AddPlan) -> io::Result<()> 
     write!(out, "  ")?;
     write_styled(
         out,
-        "Snippet to paste into src/auth.rs:",
+        "Snippet to paste into src/auth/:",
         Some(COLOR_MUTED),
         None,
         false,
@@ -1241,12 +1241,12 @@ enum WizardStepKind {
 const CARGO_INIT_OPTIONS: &[SelectOption<bool>] = &[
     SelectOption {
         label: "Yes",
-        hint: "Create Cargo.toml, src/main.rs, src/auth.rs",
+        hint: "Create Cargo.toml, src/main.rs, src/auth/",
         value: true,
     },
     SelectOption {
         label: "No",
-        hint: "Write src/auth.rs and .env.example only",
+        hint: "Write src/auth/ and .env.example only",
         value: false,
     },
 ];

@@ -174,7 +174,7 @@ impl ConfigArgs {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Add Authkestra wiring (src/auth.rs and .env.example) to an existing Rust project
+    /// Add Authkestra wiring (src/auth/ and .env.example) to an existing Rust project
     Init {
         #[command(flatten)]
         config: ConfigArgs,
@@ -195,7 +195,7 @@ enum Commands {
         #[arg(short, long)]
         yes: bool,
 
-        /// Scaffold a full Cargo crate (Cargo.toml, src/main.rs, src/auth.rs) when Cargo.toml is missing
+        /// Scaffold a full Cargo crate (Cargo.toml, src/main.rs, src/auth/) when Cargo.toml is missing
         #[arg(long)]
         cargo_init: bool,
 

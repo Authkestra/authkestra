@@ -5,8 +5,9 @@ use authkestra_cli::config::{
 use authkestra_cli::probe::{sanitize_crate_name, validate_package_name, ProjectProbe};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{
-    render_auth_rs, render_cargo_toml, render_init_files, render_main_rs, render_new_files,
-    render_readme, GeneratedFile,
+    render_auth_files, render_auth_mod_rs, render_cargo_toml, render_config_rs, render_env_example,
+    render_init_files, render_main_rs, render_new_files, render_readme, render_routes_rs,
+    render_store_rs, GeneratedFile,
 };
 use authkestra_cli::tui::{
     detect_crate_name, format_collapsed_fitted, format_collapsed_line, format_option_row_fitted,
@@ -38,17 +39,18 @@ fn feature_resolution_handles_actix_macros_and_sql_mcp_memory() {
 }
 
 #[test]
-fn cargo_add_includes_store_sqlx_for_op_with_sql() {
+fn cargo_add_includes_store_sqlx_for_op_with_sql_and_jsonwebtoken_for_ssf() {
     let cfg = ProjectConfig {
         framework: Framework::Axum,
         mode: AuthMode::Both,
         store: StoreBackend::Sqlite,
         auth_methods: vec![],
-        capabilities: vec![Capability::Op],
+        capabilities: vec![Capability::Op, Capability::Policy, Capability::Ssf],
     };
     let cmd = cfg.cargo_add_command();
-    assert!(cmd.contains("cargo add authkestra --features axum,sql-sqlite,op"));
+    assert!(cmd.contains("cargo add authkestra --features axum,sql-sqlite,resource,op,policy,ssf"));
     assert!(cmd.contains("cargo add authkestra-store-sqlx --features sqlite"));
+    assert!(cmd.contains("cargo add jsonwebtoken --features rust_crypto"));
 }
 
 #[test]
@@ -78,13 +80,13 @@ fn generated_state_derives_include_facade_crate_anchor() {
         framework: Framework::Axum,
         ..Default::default()
     };
-    assert!(render_auth_rs(&axum_cfg).contains("#[authkestra(crate = ::authkestra::axum)]"));
+    assert!(render_auth_mod_rs(&axum_cfg).contains("#[authkestra(crate = ::authkestra::axum)]"));
 
     let actix_cfg = ProjectConfig {
         framework: Framework::Actix,
         ..Default::default()
     };
-    assert!(render_auth_rs(&actix_cfg).contains("#[authkestra(crate = ::authkestra::actix)]"));
+    assert!(render_auth_mod_rs(&actix_cfg).contains("#[authkestra(crate = ::authkestra::actix)]"));
 }
 
 #[test]
@@ -94,11 +96,14 @@ fn write_files_respects_dry_run_and_force() {
     let files = render_init_files(&cfg);
 
     let dry = write_files(tmp.path(), &files, true, false).unwrap();
-    assert_eq!(dry.written.len(), 2);
-    assert!(!tmp.path().join("src/auth.rs").exists());
+    assert_eq!(dry.written.len(), 5);
+    assert!(!tmp.path().join("src/auth/mod.rs").exists());
 
     write_files(tmp.path(), &files, false, false).unwrap();
-    assert!(tmp.path().join("src/auth.rs").exists());
+    assert!(tmp.path().join("src/auth/mod.rs").exists());
+    assert!(tmp.path().join("src/auth/config.rs").exists());
+    assert!(tmp.path().join("src/auth/store.rs").exists());
+    assert!(tmp.path().join("src/auth/routes.rs").exists());
     assert!(tmp.path().join(".env.example").exists());
 
     let err = write_files(tmp.path(), &files, false, false).unwrap_err();
@@ -123,7 +128,10 @@ fn render_new_files_uses_path_override_and_includes_manifest() {
         vec![
             "Cargo.toml",
             "src/main.rs",
-            "src/auth.rs",
+            "src/auth/mod.rs",
+            "src/auth/config.rs",
+            "src/auth/store.rs",
+            "src/auth/routes.rs",
             ".env.example",
             "README.md"
         ]
@@ -131,6 +139,19 @@ fn render_new_files_uses_path_override_and_includes_manifest() {
     let cargo = render_cargo_toml("demo-app", &cfg, Some(Path::new("/abs/crates/authkestra")));
     assert!(cargo.contains("path = \"/abs/crates/authkestra\""));
     assert!(cargo.contains("tower-cookies = \"0.11\""));
+
+    let engine_only = ProjectConfig {
+        framework: Framework::None,
+        ..cfg
+    };
+    let engine_paths: Vec<_> = render_auth_files(&engine_only)
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    assert_eq!(
+        engine_paths,
+        vec!["src/auth/mod.rs", "src/auth/config.rs", "src/auth/store.rs"]
+    );
 }
 
 #[test]
@@ -184,7 +205,7 @@ fn cli_binary_features_and_init_dry_run() {
     assert!(init_out.status.success());
     let init_stdout = String::from_utf8(init_out.stdout).unwrap();
     assert!(init_stdout.contains("Dry run"));
-    assert!(!tmp.path().join("src/auth.rs").exists());
+    assert!(!tmp.path().join("src/auth/mod.rs").exists());
 }
 
 #[test]
@@ -263,7 +284,7 @@ fn tui_detect_crate_name_and_rail_output() {
     print_intro(&mut buf, "Detected existing Cargo.toml (acme-api)").unwrap();
     print_outro_init(
         &mut buf,
-        &[tmp.path().join("src/auth.rs")],
+        &[tmp.path().join("src/auth/mod.rs")],
         "cargo add authkestra --features axum,memory",
         true,
     )
@@ -358,7 +379,10 @@ fn cli_init_cargo_and_git_flags_initialize_full_repo() {
     );
     assert!(tmp.path().join("Cargo.toml").is_file());
     assert!(tmp.path().join("src/main.rs").is_file());
-    assert!(tmp.path().join("src/auth.rs").is_file());
+    assert!(tmp.path().join("src/auth/mod.rs").is_file());
+    assert!(tmp.path().join("src/auth/config.rs").is_file());
+    assert!(tmp.path().join("src/auth/store.rs").is_file());
+    assert!(tmp.path().join("src/auth/routes.rs").is_file());
     assert!(tmp.path().join(".env.example").is_file());
     assert!(tmp.path().join(".gitignore").is_file());
     assert!(tmp.path().join(".git").is_dir());
@@ -690,7 +714,7 @@ fn render_cargo_toml_escapes_windows_and_quoted_paths() {
 }
 
 #[test]
-fn templates_cover_redis_placeholder_sql_migrations_session_expiry_op_state_and_security() {
+fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security() {
     // 1. Redis credential placeholder never reports fake write success.
     let redis_cfg = ProjectConfig {
         framework: Framework::Axum,
@@ -699,18 +723,19 @@ fn templates_cover_redis_placeholder_sql_migrations_session_expiry_op_state_and_
         auth_methods: vec![AuthMethod::Webauthn, AuthMethod::Totp],
         capabilities: vec![],
     };
-    let redis_auth = render_auth_rs(&redis_cfg);
-    assert!(redis_auth.contains("PlaceholderCredentialStore"));
-    assert!(!redis_auth.contains("Ok(())"));
-    assert!(!redis_auth.contains("Ok(vec![])"));
+    let redis_store = render_store_rs(&redis_cfg);
+    assert!(redis_store.contains("PlaceholderCredentialStore"));
+    assert!(!redis_store.contains("Ok(())"));
+    assert!(!redis_store.contains("Ok(vec![])"));
     assert_eq!(
-        redis_auth
+        redis_store
             .matches("Err(authkestra::core::AuthError::Unsupported)")
             .count(),
         5
     );
 
-    // 2. All SQL backends migrate credential store and use conditional expired-row delete.
+    // 2. All SQL backends share one pool, use typed AppConfig, zero `.expect(`,
+    //    support `--migrate` / `AUTHKESTRA_AUTO_MIGRATE`, and wire capabilities.
     for (store, del_expired) in [
         (
             StoreBackend::Postgres,
@@ -729,46 +754,135 @@ fn templates_cover_redis_placeholder_sql_migrations_session_expiry_op_state_and_
             framework: Framework::Axum,
             mode: AuthMode::Both,
             store,
-            auth_methods: vec![AuthMethod::Webauthn, AuthMethod::Totp],
-            capabilities: vec![Capability::Op, Capability::Mcp],
+            auth_methods: vec![
+                AuthMethod::Github,
+                AuthMethod::Google,
+                AuthMethod::Discord,
+                AuthMethod::Oidc,
+                AuthMethod::Webauthn,
+                AuthMethod::Totp,
+            ],
+            capabilities: vec![
+                Capability::Op,
+                Capability::Mcp,
+                Capability::Policy,
+                Capability::Ssf,
+            ],
         };
-        let auth = render_auth_rs(&cfg);
-        assert!(auth.contains("cred_store.migrate().await?;"));
-        assert!(auth.contains(del_expired));
-        assert!(!auth.contains("self.delete_session(id)"));
-        assert!(auth.contains("pub async fn build_op_store()"));
-        assert!(auth.contains("requires DDL privileges"));
-        assert!(auth.contains("op_store.migrate().await?;"));
-        assert!(auth.contains("replace-with-at-least-32-random-bytes"));
-        assert!(auth.contains(".map(|v| v != \"false\").unwrap_or(true)"));
-        assert!(auth.contains("HumanApproved example"));
+
+        let store_rs = render_store_rs(&cfg);
+        assert_eq!(store_rs.matches("PoolOptions::new()").count(), 1);
+        assert!(store_rs.contains("SqlxCredentialStore"));
+        assert!(store_rs.contains(".migrate().await?;"));
+        assert!(store_rs.contains("SqlxOpStore"));
+        assert!(store_rs.contains("pool.clone()"));
+        assert!(store_rs.contains(del_expired));
+        assert!(!store_rs.contains("self.delete_session(id)"));
+        assert!(store_rs.contains("AUTHKESTRA_AUTO_MIGRATE=false"));
+        assert!(store_rs.contains("pub async fn migrate_database("));
+        assert!(!store_rs.contains(".expect("));
+
+        let config_rs = render_config_rs(&cfg);
+        assert!(config_rs.contains("pub struct ConfigError"));
+        assert!(config_rs.contains("pub fn from_env() -> Result<Self, ConfigError>"));
+        assert!(config_rs.contains("DB_MAX_CONNECTIONS"));
+        assert!(config_rs.contains("DB_ACQUIRE_TIMEOUT_SECS"));
+        assert!(config_rs.contains("AUTHKESTRA_AUTO_MIGRATE"));
+        assert!(config_rs.contains("replace-with-at-least-32-random-bytes"));
+        assert!(config_rs.contains("SSF_ISSUER"));
+        assert!(config_rs.contains("SSF_ALGORITHM"));
+        assert!(config_rs.contains("SSF_VERIFICATION_KEY"));
+        assert!(config_rs.contains("WEBAUTHN_ORIGIN"));
+        assert!(!config_rs.contains(".expect("));
+
+        let mod_rs = render_auth_mod_rs(&cfg);
+        assert!(!mod_rs.contains("PoolOptions::new()"));
+        assert!(!mod_rs.contains("std::env::var"));
+        assert!(!mod_rs.contains(".expect("));
+        assert!(mod_rs.contains("HumanApproved tool"));
+        assert!(mod_rs.contains("pub fn build_policy_guard()"));
+        assert!(mod_rs.contains("pub fn build_ssf_receiver("));
+        assert!(mod_rs.contains("pub async fn build_state("));
+
+        let axum_routes = render_routes_rs(&cfg);
+        assert!(axum_routes.contains("/healthz"));
+        assert!(axum_routes.contains("/api/protected"));
+        assert!(axum_routes.contains("AuthPolicyGuard"));
+        assert!(axum_routes.contains("state.op_axum_router()"));
+        assert!(axum_routes.contains("ssf_axum_router"));
+        assert!(axum_routes.contains("mcp_identity_handoff"));
+        assert!(!axum_routes.contains(".expect("));
 
         let axum_main = render_main_rs(&cfg);
-        assert!(axum_main.contains("let op_store = auth::build_op_store().await?;"));
-        assert!(axum_main.contains("let op_config = auth::build_op_config();"));
-        assert!(axum_main.contains("auth::AppState { auth: engine, mcp, op_store, op_config }"));
-        assert!(axum_main.contains("\"127.0.0.1\""));
-        assert!(!axum_main.contains("\"0.0.0.0\""));
-        assert!(axum_main.contains("http://{host}:{port}"));
+        assert!(axum_main.contains("--migrate"));
+        assert!(axum_main.contains("auth::AppConfig::from_env()?"));
+        assert!(axum_main.contains("auth::build_state(&cfg).await?"));
+        assert!(axum_main.contains("with_graceful_shutdown"));
+        assert!(!axum_main.contains(".expect("));
+
+        let env_ex = render_env_example(&cfg);
+        assert!(env_ex.contains("AUTHKESTRA_AUTO_MIGRATE=true"));
+        assert!(env_ex.contains("DB_MAX_CONNECTIONS=5"));
+        assert!(env_ex.contains("DB_ACQUIRE_TIMEOUT_SECS=10"));
+        assert!(env_ex.contains("SSF_ISSUER="));
+
+        let cargo_toml = render_cargo_toml("demo", &cfg, None);
+        assert!(cargo_toml.contains("jsonwebtoken = { version = \"12\""));
+        assert!(cargo_toml.contains("\"resource\""));
 
         let mut actix_cfg = cfg.clone();
         actix_cfg.framework = Framework::Actix;
-        let actix_main = render_main_rs(&actix_cfg);
-        assert!(actix_main.contains("let op_store = auth::build_op_store().await"));
-        assert!(actix_main.contains("let op_config = auth::build_op_config();"));
-        assert!(actix_main.contains("auth::AppState { auth: engine, mcp, op_store, op_config }"));
-        assert!(actix_main.contains("\"127.0.0.1\""));
-        assert!(!actix_main.contains("\"0.0.0.0\""));
-        assert!(actix_main.contains("http://{host}:{port}"));
+        let actix_routes = render_routes_rs(&actix_cfg);
+        assert!(actix_routes.contains("/healthz"));
+        assert!(actix_routes.contains("/api/protected"));
+        assert!(actix_routes.contains("state.op_actix_scope()"));
+        assert!(actix_routes.contains("ssf_actix_scope"));
+        assert!(actix_routes.contains("mcp_identity_handoff"));
+        assert!(!actix_routes.contains(".expect("));
 
-        let mut op_only = cfg.clone();
-        op_only.capabilities = vec![Capability::Op];
-        let op_only_main = render_main_rs(&op_only);
-        assert!(op_only_main.contains("auth::AppState { auth: engine, op_store, op_config }"));
+        let actix_main = render_main_rs(&actix_cfg);
+        assert!(actix_main.contains("--migrate"));
+        assert!(actix_main.contains("auth::AppConfig::from_env()?"));
+        assert!(actix_main.contains("shutdown_timeout(30)"));
+        assert!(!actix_main.contains(".expect("));
+
+        let mut engine_cfg = cfg.clone();
+        engine_cfg.framework = Framework::None;
+        let engine_main = render_main_rs(&engine_cfg);
+        assert!(engine_main.contains("auth::init_runtime(&cfg).await?"));
+        assert!(!engine_main.contains(".expect("));
+        let engine_mod = render_auth_mod_rs(&engine_cfg);
+        assert!(engine_mod.contains("pub struct AuthRuntime"));
     }
 
     let readme = render_readme("demo", &redis_cfg);
     assert!(readme.contains("otherwise merge new keys into your existing `.env`"));
+    assert!(readme.contains("/healthz"));
+
+    // 3. Stateless SQL with no creds/OP renders clean migrate_database no-op and no extra env helpers.
+    let stateless_sql = ProjectConfig {
+        framework: Framework::Axum,
+        mode: AuthMode::Stateless,
+        store: StoreBackend::Postgres,
+        auth_methods: vec![],
+        capabilities: vec![Capability::Policy, Capability::Mcp],
+    };
+    assert!(render_store_rs(&stateless_sql).contains("no Authkestra SQL tables require migration"));
+    assert!(render_routes_rs(&stateless_sql).contains("AuthToken"));
+    assert!(render_routes_rs(&stateless_sql).contains("mcp_identity_handoff"));
+}
+
+#[test]
+fn add_plan_enables_resource_for_policy_and_jsonwebtoken_for_ssf() {
+    let plan = build_add_plan(&[AddTarget::Policy, AddTarget::Ssf], Framework::Axum);
+    assert!(plan.features.contains(&"resource"));
+    assert!(plan.features.contains(&"policy"));
+    assert!(plan.features.contains(&"ssf"));
+    assert!(plan
+        .cargo_add
+        .contains("cargo add jsonwebtoken --features rust_crypto"));
+    assert!(plan.env_vars.iter().any(|(k, _)| *k == "SSF_ISSUER"));
+    assert!(plan.snippet.contains("src/auth/"));
 }
 
 #[test]
