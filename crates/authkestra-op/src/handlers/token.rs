@@ -1290,6 +1290,26 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
     let mut extra = crate::amr_acr::amr_acr_extra_claims(&auth_code.identity);
     merge_dpop_cnf(&mut extra, req.dpop_jkt.as_deref());
 
+    // Both maps are prepared and validated before the first signature.
+    let claims = op_store
+        .pre_sign_claims(
+            &auth_code.identity.external_id,
+            &client_id,
+            &auth_code.scope,
+        )
+        .await
+        .map_err(|_| {
+            tracing::debug!("Pre-sign claim provider declined token issuance");
+            TokenErrorResponse {
+                error: "server_error".into(),
+                error_description: "Claim enrichment failed".into(),
+            }
+        })?;
+    let mut id_extra =
+        crate::amr_acr::id_token_extra_claims(&auth_code.identity, &sanitized_identity);
+    merge_pre_sign_claims(&mut extra, claims.access)?;
+    merge_pre_sign_claims(&mut id_extra, claims.id)?;
+
     let access_token = match tokens.issue_access_token(
         access_token_issuer(tokens, config),
         sanitized_identity.clone(),
@@ -1310,8 +1330,6 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
     };
 
     let id_token = if has_scope(&auth_code.scope, "openid") {
-        let id_extra =
-            crate::amr_acr::id_token_extra_claims(&auth_code.identity, &sanitized_identity);
         match tokens.issue_id_token_with_extra(
             sanitized_identity,
             &client_id,
@@ -1375,6 +1393,52 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
         scope: scope_opt,
         issued_token_type: None,
     })
+}
+
+// Experimental boundary: engine-owned protocol claims cannot be decorated.
+fn merge_pre_sign_claims(
+    target: &mut HashMap<String, serde_json::Value>,
+    proposed: HashMap<String, serde_json::Value>,
+) -> Result<(), TokenErrorResponse> {
+    const RESERVED: &[&str] = &[
+        "iss",
+        "sub",
+        "aud",
+        "exp",
+        "nbf",
+        "iat",
+        "jti",
+        "scope",
+        "client_id",
+        "nonce",
+        "cnf",
+        "identity",
+        "azp",
+        "auth_time",
+        "acr",
+        "amr",
+        "at_hash",
+        "c_hash",
+        "s_hash",
+        "sid",
+        "act",
+        "may_act",
+        "typ",
+        "token_type",
+        "sub_jwk",
+    ];
+    if proposed
+        .keys()
+        .any(|k| k.is_empty() || RESERVED.contains(&k.as_str()) || target.contains_key(k))
+    {
+        tracing::debug!("Pre-sign claim provider supplied a protected or duplicate claim");
+        return Err(TokenErrorResponse {
+            error: "server_error".into(),
+            error_description: "Protected or duplicate claim".into(),
+        });
+    }
+    target.extend(proposed);
+    Ok(())
 }
 
 /// Merges a DPoP `cnf.jkt` confirmation member (RFC 9449 §6.1) into an

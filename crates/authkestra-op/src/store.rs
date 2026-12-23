@@ -8,6 +8,28 @@ use authkestra_engine::token::dpop_nonce::DpopNonces;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 
+/// Additional claims calculated after grant validation and before token signing.
+#[derive(Default)]
+pub struct PreSignClaims {
+    /// Application claims added only to the access token.
+    pub access: std::collections::HashMap<String, serde_json::Value>,
+    /// Application claims added only to the ID token.
+    pub id: std::collections::HashMap<String, serde_json::Value>,
+}
+
+/// A claim provider could not produce its claims.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("claim provider failed")]
+pub struct PreSignClaimsError;
+
+/// Future returned by an asynchronous claim provider.
+pub type PreSignFuture = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<PreSignClaims, PreSignClaimsError>> + Send>,
+>;
+
+/// Claim provider receives only validated subject, client, and granted scope.
+pub type PreSignHook = Arc<dyn Fn(String, String, String) -> PreSignFuture + Send + Sync>;
+
 /// A unified store for all OpenID Provider state.
 /// This supertrait aggregates `ClientStore`, `AuthorizationCodeStore`,
 /// `RefreshTokenStore`, and `DeviceCodeStore`.
@@ -72,6 +94,16 @@ pub trait OpStore:
     /// `CompositeOpStore::with_dpop_nonces`.
     fn dpop_nonces(&self) -> Option<&authkestra_engine::token::dpop_nonce::DpopNonces> {
         None
+    }
+
+    /// Optional async hook for the validated authorization-code grant only.
+    async fn pre_sign_claims(
+        &mut self,
+        _subject: &str,
+        _client: &str,
+        _scope: &str,
+    ) -> Result<PreSignClaims, PreSignClaimsError> {
+        Ok(PreSignClaims::default())
     }
 
     /// Handle a custom grant type request during token exchange.
@@ -326,6 +358,7 @@ pub struct CompositeOpStore<C, A, R, D, J = NoClientAssertionStore, P = NoDpopRe
     assertions: J,
     dpop_replays: P,
     dpop_nonces: Option<Arc<DpopNonces>>,
+    pre_sign_hook: Option<PreSignHook>,
 }
 
 #[async_trait::async_trait]
@@ -339,6 +372,18 @@ where
     P: DpopReplayStore,
     Self: Send + Sync,
 {
+    async fn pre_sign_claims(
+        &mut self,
+        subject: &str,
+        client: &str,
+        scope: &str,
+    ) -> Result<PreSignClaims, PreSignClaimsError> {
+        match &self.pre_sign_hook {
+            Some(hook) => hook(subject.to_owned(), client.to_owned(), scope.to_owned()).await,
+            None => Ok(PreSignClaims::default()),
+        }
+    }
+
     async fn record_client_assertion_jti(
         &mut self,
         jti: &str,
@@ -373,6 +418,7 @@ impl<C, A, R, D> CompositeOpStore<C, A, R, D, NoClientAssertionStore, NoDpopRepl
             assertions: NoClientAssertionStore::default(),
             dpop_replays: NoDpopReplayStore::default(),
             dpop_nonces: None,
+            pre_sign_hook: None,
         }
     }
 }
@@ -400,6 +446,7 @@ impl<C, A, R, D, J, P> CompositeOpStore<C, A, R, D, J, P> {
             assertions,
             dpop_replays: self.dpop_replays,
             dpop_nonces: self.dpop_nonces,
+            pre_sign_hook: self.pre_sign_hook,
         }
     }
 
@@ -426,7 +473,14 @@ impl<C, A, R, D, J, P> CompositeOpStore<C, A, R, D, J, P> {
             assertions: self.assertions,
             dpop_replays,
             dpop_nonces: self.dpop_nonces,
+            pre_sign_hook: self.pre_sign_hook,
         }
+    }
+
+    /// Install the experimental claims hook on this store handle.
+    pub fn with_pre_sign_hook(mut self, hook: PreSignHook) -> Self {
+        self.pre_sign_hook = Some(hook);
+        self
     }
 
     /// Requires every DPoP proof presented at `/token` to carry a nonce from `nonces`
