@@ -344,10 +344,10 @@ mod mfa_token_leeway {
     /// past, signed with the engine's own secret so that expiry is the only
     /// thing wrong with it.
     fn expired_mfa_token<S, T>(engine: &crate::Engine<S, T>, seconds_ago: i64) -> String {
-        let exp = chrono::Utc::now() - chrono::Duration::seconds(seconds_ago);
+        let exp = time::OffsetDateTime::now_utc() - time::Duration::seconds(seconds_ago);
         let claims = crate::auth::state::MfaTokenClaims::new(
             "user123",
-            exp.timestamp() as usize,
+            exp.unix_timestamp() as usize,
             "password",
         );
         jsonwebtoken::encode(
@@ -549,7 +549,8 @@ mod authenticate_error_paths {
     fn mfa_token<S, T>(engine: &Engine<S, T>, sub: &str, mfa_pending: bool) -> String {
         let mut claims = crate::auth::state::MfaTokenClaims::new(
             sub,
-            (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp() as usize,
+            (time::OffsetDateTime::now_utc() + time::Duration::minutes(10)).unix_timestamp()
+                as usize,
             "password",
         );
         // `new` sets the only value a real MFA token carries; assigning here
@@ -718,7 +719,8 @@ mod authenticate_error_paths {
     ) -> String {
         let mut claims = crate::auth::state::MfaTokenClaims::new(
             sub,
-            (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp() as usize,
+            (time::OffsetDateTime::now_utc() + time::Duration::minutes(10)).unix_timestamp()
+                as usize,
             primary_method,
         );
         claims.mfa_pending = mfa_pending;
@@ -987,7 +989,7 @@ mod amr_step_up_bookkeeping {
 
         // Taken after the primary factor has already completed, so a stamp
         // from the primary would fall strictly before this.
-        let after_primary = chrono::Utc::now().timestamp();
+        let after_primary = time::OffsetDateTime::now_utc().unix_timestamp();
 
         let res = engine
             .authenticate(AuthInput::MfaChallenge {
@@ -1024,7 +1026,7 @@ mod amr_step_up_bookkeeping {
     async fn primary_only_login_also_stamps_auth_time() {
         use crate::auth::IDENTITY_ATTR_AUTH_TIME;
 
-        let before = chrono::Utc::now().timestamp();
+        let before = time::OffsetDateTime::now_utc().unix_timestamp();
         let engine = Engine::builder()
             .with_auth_method(TestPasswordMethod)
             .build();
@@ -1070,7 +1072,7 @@ mod amr_step_up_bookkeeping {
         let legacy_claims = serde_json::json!({
             "sub": "user123",
             "mfa_pending": true,
-            "exp": (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp(),
+            "exp": (time::OffsetDateTime::now_utc() + time::Duration::minutes(10)).unix_timestamp(),
         });
         let legacy_token = jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
@@ -1171,9 +1173,9 @@ mod recovery_code_step_up {
     }
 
     fn mfa_token<S, T>(engine: &Engine<S, T>, sub: &str) -> String {
-        let exp = chrono::Utc::now() + chrono::Duration::seconds(600);
+        let exp = time::OffsetDateTime::now_utc() + time::Duration::seconds(600);
         let claims =
-            crate::auth::state::MfaTokenClaims::new(sub, exp.timestamp() as usize, "password");
+            crate::auth::state::MfaTokenClaims::new(sub, exp.unix_timestamp() as usize, "password");
         jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,

@@ -8,7 +8,7 @@
 //! assertions are here to catch.
 
 use authkestra_engine::auth::state::Identity;
-use authkestra_engine::chrono::{Duration, Utc};
+use authkestra_engine::time::{Duration, OffsetDateTime};
 use authkestra_op::code::AuthorizationCode;
 use authkestra_op::refresh::RefreshToken;
 // `store_token`/`consume_code`/... arrive through the `OpStore` supertrait that
@@ -33,7 +33,7 @@ fn token(name: &str) -> RefreshToken {
         "client-1".to_string(),
         test_identity(),
         "openid".to_string(),
-        Utc::now() + Duration::days(1),
+        OffsetDateTime::now_utc() + Duration::days(1),
         None,
     )
 }
@@ -163,7 +163,7 @@ async fn rollback_undoes_a_consume<S: TransactionalOpStore>(store: &mut S) {
         "https://cb.example.com".to_string(),
         "openid".to_string(),
         test_identity(),
-        Utc::now() + Duration::minutes(5),
+        OffsetDateTime::now_utc() + Duration::minutes(5),
         false,
     );
 

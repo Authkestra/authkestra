@@ -4,7 +4,7 @@ use crate::oauth2::device::{DeviceCodeSession, DeviceCodeStatus};
 use crate::oauth2::refresh::RefreshToken;
 use crate::store::StoreError;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 #[async_trait]
 pub trait ClientStore: Send + Sync {
@@ -52,7 +52,7 @@ pub trait ClientAssertionStore: Send + Sync {
     async fn record_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, StoreError>;
 }
 
@@ -61,7 +61,7 @@ pub trait DpopReplayStore: Send + Sync {
     async fn check_and_record_dpop_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, StoreError>;
 }
 
@@ -82,7 +82,7 @@ impl ClientAssertionStore for NoClientAssertionStore {
     async fn record_jti(
         &mut self,
         _jti: &str,
-        _expires_at: DateTime<Utc>,
+        _expires_at: OffsetDateTime,
     ) -> Result<bool, StoreError> {
         // A hard `Err`, not `Ok(false)` — same shape as `NoDpopReplayStore`
         // below, and for the same reason: `Ok(false)` reads identically to
@@ -124,10 +124,7 @@ where
     S: KvStore<AuthorizationCode> + AtomicConsume<AuthorizationCode> + Send + Sync,
 {
     async fn store_code(&mut self, code: AuthorizationCode) -> Result<(), StoreError> {
-        let ttl = code
-            .expires_at
-            .signed_duration_since(Utc::now())
-            .to_std()
+        let ttl = std::time::Duration::try_from(code.expires_at - OffsetDateTime::now_utc())
             .unwrap_or(std::time::Duration::from_secs(0));
         self.set(&code.code.clone(), code, ttl).await
     }
@@ -143,10 +140,7 @@ where
     S: KvStore<RefreshToken> + AtomicConsume<RefreshToken> + Send + Sync,
 {
     async fn store_token(&mut self, token: RefreshToken) -> Result<(), StoreError> {
-        let ttl = token
-            .expires_at
-            .signed_duration_since(Utc::now())
-            .to_std()
+        let ttl = std::time::Duration::try_from(token.expires_at - OffsetDateTime::now_utc())
             .unwrap_or(std::time::Duration::from_secs(0));
         self.set(&token.token.clone(), token, ttl).await
     }
@@ -171,10 +165,8 @@ where
 /// at `expires_at` would already have evicted the row by the time that
 /// check runs. Extracted so the grace period itself has a direct unit test
 /// rather than only being exercised incidentally by handler-level tests.
-fn device_code_ttl(expires_at: DateTime<Utc>) -> std::time::Duration {
-    expires_at
-        .signed_duration_since(Utc::now())
-        .to_std()
+fn device_code_ttl(expires_at: OffsetDateTime) -> std::time::Duration {
+    std::time::Duration::try_from(expires_at - OffsetDateTime::now_utc())
         .unwrap_or(std::time::Duration::from_secs(0))
         + std::time::Duration::from_secs(300)
 }
@@ -245,11 +237,12 @@ where
 #[non_exhaustive]
 pub struct DpopJtiRecord {
     pub jti: String,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
 }
 
 impl DpopJtiRecord {
-    pub fn new(jti: String, expires_at: DateTime<Utc>) -> Self {
+    pub fn new(jti: String, expires_at: OffsetDateTime) -> Self {
         Self { jti, expires_at }
     }
 }
@@ -266,7 +259,7 @@ impl DpopReplayStore for NoDpopReplayStore {
     async fn check_and_record_dpop_jti(
         &mut self,
         _jti: &str,
-        _expires_at: DateTime<Utc>,
+        _expires_at: OffsetDateTime,
     ) -> Result<bool, StoreError> {
         tracing::error!("a DPoP proof was presented but no DpopReplayStore is wired; refusing it rather than accepting a proof that could be replayed");
         Err(StoreError::Internal(
@@ -283,12 +276,10 @@ where
     async fn check_and_record_dpop_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, StoreError> {
         tracing::trace!("attempting to record dpop proof jti");
-        let ttl = expires_at
-            .signed_duration_since(Utc::now())
-            .to_std()
+        let ttl = std::time::Duration::try_from(expires_at - OffsetDateTime::now_utc())
             .unwrap_or(std::time::Duration::from_secs(0));
 
         self.insert_if_absent(jti, DpopJtiRecord::new(jti.to_string(), expires_at), ttl)
@@ -299,7 +290,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use time::Duration;
 
     /// Regression test for a device code session's post-expiry grace
     /// window: a handler-level test can pass on an accidentally-short TTL
@@ -308,7 +299,7 @@ mod tests {
     /// duration instead.
     #[test]
     fn device_code_ttl_keeps_an_already_expired_session_for_five_more_minutes() {
-        let expires_at = Utc::now() - Duration::hours(1);
+        let expires_at = OffsetDateTime::now_utc() - Duration::hours(1);
         let ttl = device_code_ttl(expires_at);
         assert!(
             ttl >= std::time::Duration::from_secs(299) && ttl <= std::time::Duration::from_secs(301),
@@ -319,7 +310,7 @@ mod tests {
 
     #[test]
     fn device_code_ttl_adds_the_grace_period_on_top_of_remaining_time() {
-        let expires_at = Utc::now() + Duration::minutes(10);
+        let expires_at = OffsetDateTime::now_utc() + Duration::minutes(10);
         let ttl = device_code_ttl(expires_at);
         // ~10 minutes remaining + 5 minutes grace, with a few seconds of
         // slack for the test's own execution time.

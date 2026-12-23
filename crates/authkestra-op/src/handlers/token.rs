@@ -9,10 +9,10 @@ use crate::store::OpStore;
 use authkestra_engine::token::cert_binding::x5t_s256_thumbprint;
 use authkestra_engine::token::{sanitize_identity_for_scopes, Audience, Claims, TokenManager};
 use base64::Engine;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::HashMap;
+use time::OffsetDateTime;
 
 /// Helper to check if a space-delimited scope string contains an exact scope token.
 pub(crate) fn has_scope(scope: &str, target: &str) -> bool {
@@ -508,7 +508,7 @@ pub async fn handle_token_with_client_cert(
             "POST",
             Some(&config.token_endpoint()),
             None,
-            chrono::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS),
+            time::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS),
         ) {
             Ok(v) => v,
             Err(e) => {
@@ -549,7 +549,7 @@ pub async fn handle_token_with_client_cert(
         // Anchored to the proof's own `iat`, not the current time: a proof
         // remains fresh (and so, re-presentable) up to `iat + max_age`
         // regardless of how long after `iat` it happens to first arrive
-        // here. Anchoring to `Utc::now()` instead would let the replay
+        // here. Anchoring to `OffsetDateTime::now_utc()` instead would let the replay
         // record expire before that fixed freshness boundary whenever this
         // request is processed even slightly after `iat` (network delay,
         // queuing, or a fresh `iat` up to `CLOCK_SKEW_ALLOWANCE_SECS` in
@@ -557,15 +557,15 @@ pub async fn handle_token_with_client_cert(
         // same jti could be replayed after its record expired but before
         // `verify_dpop_proof` would independently reject it as stale. The
         // extra second guards the exact boundary instant itself.
-        let iat_dt = chrono::DateTime::<Utc>::from_timestamp(verified.iat, 0).ok_or_else(|| {
+        let iat_dt = time::OffsetDateTime::from_unix_timestamp(verified.iat).map_err(|_| {
             TokenErrorResponse {
                 error: "invalid_dpop_proof".to_string(),
                 error_description: "The presented DPoP proof is invalid".to_string(),
             }
         })?;
         let expires_at = iat_dt
-            + chrono::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS)
-            + chrono::Duration::seconds(1);
+            + time::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS)
+            + time::Duration::seconds(1);
         match op_store
             .check_and_record_dpop_jti(&verified.jti, expires_at)
             .await
@@ -923,7 +923,7 @@ async fn handle_device_code(
         });
     }
 
-    if session.is_expired(Utc::now()) {
+    if session.is_expired(OffsetDateTime::now_utc()) {
         return Err(TokenErrorResponse {
             error: "expired_token".to_string(),
             error_description: "Device code expired".to_string(),
@@ -932,7 +932,7 @@ async fn handle_device_code(
 
     match session.status {
         DeviceCodeStatus::Pending => {
-            let now = Utc::now();
+            let now = OffsetDateTime::now_utc();
             let mut updated = session.clone();
             updated.last_polled_at = Some(now);
             if let Err(e) = op_store.update_device_code(updated).await {
@@ -943,7 +943,7 @@ async fn handle_device_code(
             }
 
             if let Some(last_poll) = session.last_polled_at {
-                if now < last_poll + chrono::Duration::seconds(5) {
+                if now < last_poll + time::Duration::seconds(5) {
                     return Err(TokenErrorResponse {
                         error: "slow_down".to_string(),
                         error_description: "Polling too frequently".to_string(),
@@ -1059,7 +1059,7 @@ async fn handle_device_code(
                         client_id.clone(),
                         identity,
                         session.scope,
-                        Utc::now() + chrono::Duration::days(30),
+                        OffsetDateTime::now_utc() + time::Duration::days(30),
                         req.dpop_jkt.clone(),
                     );
                     match store_refresh_token_verifying_dpop_binding(op_store, rt).await {
@@ -1165,7 +1165,7 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
     };
 
     // Check expiration explicitly just in case the store didn't
-    if chrono::Utc::now() > auth_code.expires_at {
+    if time::OffsetDateTime::now_utc() > auth_code.expires_at {
         tracing::warn!("Authorization code expired");
         return Err(TokenErrorResponse {
             error: "invalid_grant".to_string(),
@@ -1342,7 +1342,7 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
             client_id.clone(),
             auth_code.identity.clone(),
             auth_code.scope.clone(),
-            Utc::now() + chrono::Duration::days(30),
+            OffsetDateTime::now_utc() + time::Duration::days(30),
             req.dpop_jkt.clone(),
         );
         match store_refresh_token_verifying_dpop_binding(op_store, rt_model).await {
@@ -1777,7 +1777,7 @@ pub(crate) async fn default_handle_refresh_token<S: OpStore + ?Sized>(
         });
     }
 
-    if chrono::Utc::now() > candidate.expires_at {
+    if time::OffsetDateTime::now_utc() > candidate.expires_at {
         tracing::warn!("Refresh token expired");
         return Err(TokenErrorResponse {
             error: "invalid_grant".to_string(),
@@ -1889,7 +1889,7 @@ pub(crate) async fn default_handle_refresh_token<S: OpStore + ?Sized>(
         client_id.clone(),
         old_rt.identity.clone(),
         old_rt.scope.clone(),
-        chrono::Utc::now() + chrono::Duration::days(30),
+        time::OffsetDateTime::now_utc() + time::Duration::days(30),
         jkt.clone(),
     );
 
@@ -2270,8 +2270,8 @@ mod tests {
     use authkestra_engine::auth::state::Identity;
     use authkestra_engine::store::KvStore;
     use authkestra_engine::token::TokenManager;
-    use chrono::{Duration, Utc};
     use std::collections::HashMap;
+    use time::{Duration, OffsetDateTime};
 
     pub(crate) fn test_config(token_exchange_enabled: bool) -> OpConfig {
         OpConfig {
@@ -2331,7 +2331,7 @@ mod tests {
     /// below must match `test_tokens()`'s so `TokenManager::validate_token`
     /// can verify the result.
     fn issue_subject_token_multi_aud(audiences: &[&str], scope: Option<String>) -> String {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let raw_claims = serde_json::json!({
             "iss": "https://auth.example.com",
             "sub": "user123",
@@ -2538,7 +2538,7 @@ mod tests {
                     "https://cb".to_string(),
                     "openid".to_string(),
                     test_identity(),
-                    Utc::now() + Duration::minutes(5),
+                    OffsetDateTime::now_utc() + Duration::minutes(5),
                     false,
                 );
                 auth_code.code_challenge = Some(challenge);
@@ -2840,7 +2840,7 @@ mod tests {
                     "https://cb".to_string(),
                     "openid offline_access".to_string(),
                     test_identity(),
-                    Utc::now() + Duration::minutes(5),
+                    OffsetDateTime::now_utc() + Duration::minutes(5),
                     false,
                 );
                 auth_code.code_challenge = Some(challenge);
@@ -2911,7 +2911,7 @@ mod tests {
                     "https://cb".to_string(),
                     "openid".to_string(),
                     test_identity(),
-                    Utc::now() + Duration::minutes(5),
+                    OffsetDateTime::now_utc() + Duration::minutes(5),
                     false,
                 );
                 auth_code.code_challenge = Some("valid_challenge".to_string());
@@ -2990,7 +2990,7 @@ mod tests {
                 "https://cb".to_string(),
                 "".to_string(),
                 test_identity(),
-                Utc::now() + Duration::minutes(5),
+                OffsetDateTime::now_utc() + Duration::minutes(5),
                 false,
             ))
             .await
@@ -3066,7 +3066,7 @@ mod tests {
                     "https://cb".to_string(),
                     "".to_string(),
                     test_identity(),
-                    Utc::now() + Duration::minutes(5),
+                    OffsetDateTime::now_utc() + Duration::minutes(5),
                     false,
                 );
                 auth_code.code_challenge = Some("challenge".to_string());
@@ -3150,7 +3150,7 @@ mod tests {
                 "https://cb".to_string(),
                 "".to_string(),
                 test_identity(),
-                Utc::now() + Duration::minutes(5),
+                OffsetDateTime::now_utc() + Duration::minutes(5),
                 false,
             ))
             .await
@@ -3582,7 +3582,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "openid".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -3797,7 +3797,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "openid profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -3853,7 +3853,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "openid profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -3973,7 +3973,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4068,7 +4068,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4146,7 +4146,7 @@ mod tests {
         // an already-past `expires_at` would get evicted at the storage
         // layer before the handler's own expiry check ever runs. Write
         // through `set` directly with a real TTL so the token is still
-        // present, and the handler's `Utc::now() > expires_at` check
+        // present, and the handler's `OffsetDateTime::now_utc() > expires_at` check
         // (`handlers/token.rs`, `default_handle_refresh_token`) is what
         // rejects it.
         refresh
@@ -4157,7 +4157,7 @@ mod tests {
                     "client1".to_string(),
                     test_identity(),
                     "profile".to_string(),
-                    Utc::now() - Duration::minutes(1),
+                    OffsetDateTime::now_utc() - Duration::minutes(1),
                     None,
                 ),
                 std::time::Duration::from_secs(60),
@@ -4204,7 +4204,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4262,7 +4262,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "openid profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4310,7 +4310,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4394,7 +4394,7 @@ mod tests {
                 "client1".to_string(),
                 identity,
                 "openid profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4534,7 +4534,7 @@ mod tests {
                 "client1".to_string(),
                 identity,
                 "openid profile".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4612,7 +4612,7 @@ mod tests {
                 "client1".to_string(),
                 identity.clone(),
                 "openid profile email".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -4623,7 +4623,7 @@ mod tests {
                 "client1".to_string(),
                 identity,
                 "openid".to_string(),
-                Utc::now() + Duration::days(1),
+                OffsetDateTime::now_utc() + Duration::days(1),
                 None,
             ))
             .await
@@ -5723,7 +5723,7 @@ mod tests {
             "https://cb".to_string(),
             "openid unsupported_scope".to_string(),
             test_identity(),
-            Utc::now() + Duration::seconds(60),
+            OffsetDateTime::now_utc() + Duration::seconds(60),
             false,
         );
         code.code_challenge = Some(challenge.clone());
@@ -5791,7 +5791,7 @@ mod tests {
             "https://cb".to_string(),
             "not_openid offline_access_plus".to_string(),
             test_identity(),
-            Utc::now() + Duration::seconds(60),
+            OffsetDateTime::now_utc() + Duration::seconds(60),
             false,
         );
         code.code_challenge = Some(challenge);
@@ -6229,7 +6229,7 @@ mod tests {
                 let mut payload = serde_json::json!({
                     "htm": "POST",
                     "htu": self.htu,
-                    "iat": chrono::Utc::now().timestamp(),
+                    "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
                     "jti": self.jti,
                 });
                 if let Some(nonce) = nonce {
@@ -6333,7 +6333,10 @@ mod tests {
 
             assert!(
                 store
-                    .check_and_record_dpop_jti("jti-n1", Utc::now() + Duration::minutes(1))
+                    .check_and_record_dpop_jti(
+                        "jti-n1",
+                        OffsetDateTime::now_utc() + Duration::minutes(1)
+                    )
                     .await
                     .unwrap(),
                 "the refused proof's jti must not have been recorded"
@@ -6371,7 +6374,7 @@ mod tests {
         #[tokio::test]
         async fn nonce_required_refuses_a_stale_or_foreign_nonce() {
             let nonces = test_nonces();
-            let stale = nonces.issue_at(Utc::now().timestamp() - 900);
+            let stale = nonces.issue_at(OffsetDateTime::now_utc().unix_timestamp() - 900);
             let foreign = authkestra_engine::token::dpop_nonce::DpopNonces::new(
                 b"another server",
                 std::time::Duration::from_secs(300),
@@ -6589,7 +6592,7 @@ mod tests {
                         "https://cb".to_string(),
                         "openid".to_string(),
                         test_identity(),
-                        Utc::now() + Duration::minutes(5),
+                        OffsetDateTime::now_utc() + Duration::minutes(5),
                         false,
                     );
                     auth_code.code_challenge = Some(challenge);
@@ -6815,7 +6818,7 @@ mod tests {
                         "https://cb".to_string(),
                         "openid offline_access".to_string(),
                         test_identity(),
-                        Utc::now() + Duration::minutes(5),
+                        OffsetDateTime::now_utc() + Duration::minutes(5),
                         false,
                     );
                     auth_code.code_challenge = Some(challenge);
@@ -7277,7 +7280,7 @@ mod tests {
             async fn check_and_record_dpop_jti(
                 &mut self,
                 jti: &str,
-                expires_at: chrono::DateTime<Utc>,
+                expires_at: time::OffsetDateTime,
             ) -> Result<bool, authkestra_engine::store::StoreError> {
                 self.inner.check_and_record_dpop_jti(jti, expires_at).await
             }
@@ -7454,7 +7457,7 @@ mod tests {
             async fn check_and_record_dpop_jti(
                 &mut self,
                 jti: &str,
-                expires_at: chrono::DateTime<Utc>,
+                expires_at: time::OffsetDateTime,
             ) -> Result<bool, authkestra_engine::store::StoreError> {
                 self.inner.check_and_record_dpop_jti(jti, expires_at).await
             }
@@ -7664,7 +7667,7 @@ mod tests {
                 "client1".to_string(),
                 test_identity(),
                 "openid offline_access".to_string(),
-                Utc::now() + Duration::days(30),
+                OffsetDateTime::now_utc() + Duration::days(30),
                 Some("expected-jkt".to_string()),
             )
         }

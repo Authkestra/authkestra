@@ -413,7 +413,7 @@ async fn redeeming_a_pkce_code_without_a_verifier_is_refused() {
             username: None,
             attributes: std::collections::HashMap::new(),
         },
-        chrono::Utc::now() + chrono::Duration::minutes(10),
+        time::OffsetDateTime::now_utc() + time::Duration::minutes(10),
         false,
     );
     // Issued under PKCE, so redemption must present the verifier.

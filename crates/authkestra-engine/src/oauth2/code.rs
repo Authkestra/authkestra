@@ -1,6 +1,6 @@
 use crate::auth::state::Identity;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 /// An authorization code issued at `/authorize`, pending exchange at
 /// `/token`.
@@ -35,7 +35,8 @@ pub struct AuthorizationCode {
     pub identity: Identity,
     /// When this code expires. Recommend issuing with a short lifetime
     /// (≤60s per RFC-003 §7).
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
     /// Whether this code has already been exchanged. Storage
     /// implementations must treat consuming an already-used code as an
     /// error, not a silent no-op.
@@ -65,7 +66,7 @@ impl AuthorizationCode {
         redirect_uri: String,
         scope: String,
         identity: Identity,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
         used: bool,
     ) -> Self {
         Self {
@@ -83,7 +84,7 @@ impl AuthorizationCode {
     }
 
     /// Returns true if this code is expired as of `now`.
-    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
         now >= self.expires_at
     }
 }
@@ -105,7 +106,7 @@ mod tests {
                 username: None,
                 attributes: Default::default(),
             },
-            Utc::now() + chrono::Duration::seconds(seconds),
+            OffsetDateTime::now_utc() + time::Duration::seconds(seconds),
             false,
         )
     }
@@ -118,7 +119,7 @@ mod tests {
     #[test]
     fn is_expired_reports_true_only_once_expires_at_has_passed() {
         let code = code_expiring_in(60);
-        assert!(!code.is_expired(Utc::now()));
-        assert!(code.is_expired(Utc::now() + chrono::Duration::seconds(120)));
+        assert!(!code.is_expired(OffsetDateTime::now_utc()));
+        assert!(code.is_expired(OffsetDateTime::now_utc() + time::Duration::seconds(120)));
     }
 }

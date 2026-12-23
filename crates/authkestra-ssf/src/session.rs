@@ -232,8 +232,8 @@ mod tests {
     use crate::caep::{CaepMetadata, CredentialChange, CredentialType, SessionRevoked};
     use authkestra_engine::auth::state::Identity;
     use authkestra_engine::auth::{AuthError, Session};
-    use authkestra_engine::chrono::{Duration, Utc};
     use authkestra_engine::store::memory::MemoryStore;
+    use authkestra_engine::time::{Duration, OffsetDateTime};
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
@@ -251,7 +251,7 @@ mod tests {
                 username: None,
                 attributes: Default::default(),
             },
-            Utc::now() + Duration::hours(1),
+            OffsetDateTime::now_utc() + Duration::hours(1),
         );
         store.save_session(&session).await.unwrap();
         assert!(store.load_session("sess-123").await.unwrap().is_some());
@@ -261,7 +261,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-1",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub_id = Some(SubjectIdentifier::Opaque {
@@ -290,7 +290,7 @@ mod tests {
                 username: None,
                 attributes: Default::default(),
             },
-            Utc::now() + Duration::hours(1),
+            OffsetDateTime::now_utc() + Duration::hours(1),
         );
         store.save_session(&session).await.unwrap();
 
@@ -299,7 +299,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-2",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub = Some("sess-456".to_string());
@@ -323,7 +323,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-iss-sub",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub_id = Some(SubjectIdentifier::IssSub {
@@ -417,7 +417,7 @@ mod tests {
                     username: None,
                     attributes: Default::default(),
                 },
-                Utc::now() + Duration::hours(1),
+                OffsetDateTime::now_utc() + Duration::hours(1),
             );
             store.save_session(&session).await.unwrap();
         }
@@ -430,7 +430,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-email-event",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub_id = Some(SubjectIdentifier::Email {
@@ -489,7 +489,7 @@ mod tests {
                 username: None,
                 attributes: Default::default(),
             },
-            Utc::now() + Duration::hours(1),
+            OffsetDateTime::now_utc() + Duration::hours(1),
         );
         store.save_session(&session).await.unwrap();
 
@@ -502,7 +502,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-direct",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub_id = Some(SubjectIdentifier::Opaque {
@@ -584,7 +584,7 @@ mod tests {
                     username: None,
                     attributes: Default::default(),
                 },
-                Utc::now() + Duration::hours(1),
+                OffsetDateTime::now_utc() + Duration::hours(1),
             );
             store.save_session(&session).await.unwrap();
         }
@@ -595,7 +595,7 @@ mod tests {
         let mut set = SecurityEventToken::new(
             "https://idp.example.com",
             "jti-multi",
-            Utc::now().timestamp(),
+            OffsetDateTime::now_utc().unix_timestamp(),
             BTreeMap::new(),
         );
         set.sub_id = Some(SubjectIdentifier::IssSub {

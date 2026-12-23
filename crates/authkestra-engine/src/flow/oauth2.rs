@@ -198,7 +198,7 @@ impl<P: OAuthProvider, M: UserMapper> OAuth2Flow<P, M> {
             code_verifier,
             success_url: None,
             provider_id: self.provider.provider_id().to_string(),
-            expires_at: chrono::Utc::now().timestamp() + 600,
+            expires_at: time::OffsetDateTime::now_utc().unix_timestamp() + 600,
         };
 
         tracing::info!("authorization login initiated successfully");

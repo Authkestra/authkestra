@@ -1,5 +1,5 @@
 use authkestra_engine::auth::state::Identity;
-use authkestra_engine::chrono::{Duration, Utc};
+use authkestra_engine::time::{Duration, OffsetDateTime};
 use authkestra_example_seaorm::{client, SeaOrmOpStore};
 use authkestra_op::refresh::{RefreshToken, RefreshTokenStore};
 use authkestra_store_testsuite::op::run_op_store_tests;
@@ -160,7 +160,7 @@ fn refresh_token(token: &str) -> RefreshToken {
             attributes: std::collections::HashMap::new(),
         },
         "openid".to_string(),
-        Utc::now() + Duration::days(1),
+        OffsetDateTime::now_utc() + Duration::days(1),
         None,
     )
 }

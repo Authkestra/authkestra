@@ -538,7 +538,7 @@ impl TokenManager {
             has_key_id = self.kid.is_some(),
             "Issuing RFC 9068 access token"
         );
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let expiration = now + expires_in_secs as usize;
         let jti = take_jti(&mut extra);
         extra.insert("client_id".to_string(), client_id.into());
@@ -606,7 +606,7 @@ impl TokenManager {
         aud: Option<String>,
         mut extra: HashMap<String, serde_json::Value>,
     ) -> Result<String, AuthError> {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let expiration = now + expires_in_secs as usize;
         let jti = take_jti(&mut extra);
         reject_named_claim_collisions(&extra)?;
@@ -675,7 +675,7 @@ impl TokenManager {
         expires_in_secs: u64,
         mut extra: HashMap<String, serde_json::Value>,
     ) -> Result<String, AuthError> {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let expiration = now + expires_in_secs as usize;
         let jti = take_jti(&mut extra);
         reject_named_claim_collisions(&extra)?;
@@ -749,7 +749,7 @@ impl TokenManager {
         aud: Option<String>,
         mut extra: HashMap<String, serde_json::Value>,
     ) -> Result<String, AuthError> {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let expiration = now + expires_in_secs as usize;
         let jti = take_jti(&mut extra);
         reject_named_claim_collisions(&extra)?;
@@ -796,7 +796,7 @@ impl TokenManager {
         typ: &str,
         mut extra: HashMap<String, serde_json::Value>,
     ) -> Result<String, AuthError> {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let jti = take_jti(&mut extra);
         reject_named_claim_collisions(&extra)?;
 
@@ -1775,8 +1775,8 @@ MC4CAQAwBQYDK2VwBCIEIPlsnSfvh53rJ+Tlbo8e7cgq2mIkWQ1NCM5paVeinUh8
             "iss": "issuer",
             "sub": "user123",
             "aud": ["client-1", "client-2"],
-            "exp": (chrono::Utc::now().timestamp() as usize) + 3600,
-            "iat": chrono::Utc::now().timestamp() as usize,
+            "exp": (time::OffsetDateTime::now_utc().unix_timestamp() as usize) + 3600,
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp() as usize,
         });
         let token = jsonwebtoken::encode(
             &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
@@ -2324,7 +2324,7 @@ mod leeway_tests {
 
     #[test]
     fn validate_token_enforces_not_before_claim() {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let claims = Claims {
             iss: Some("https://op.example".to_string()),
             sub: "user-1".to_string(),
@@ -2357,7 +2357,7 @@ mod leeway_tests {
 
     #[test]
     fn validate_token_rejects_missing_or_null_aud_and_iss_when_configured() {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let manager = TokenManager::new(SECRET, Some("https://op.example".to_string()))
             .expect("valid HMAC secret");
 

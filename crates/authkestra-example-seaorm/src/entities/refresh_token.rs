@@ -10,7 +10,7 @@ pub struct Model {
     pub client_id: String,
     pub identity: Json,
     pub scope: String,
-    pub expires_at: DateTimeUtc,
+    pub expires_at: TimeDateTimeWithTimeZone,
     pub jkt: Option<String>,
 }
 

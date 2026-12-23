@@ -6,8 +6,8 @@ use crate::device::{DeviceCodeSession, DeviceCodeStatus, DeviceCodeStore};
 use crate::handlers::token::tests::{test_config, test_tokens};
 
 use authkestra_engine::auth::state::Identity;
-use chrono::{Duration, Utc};
 use std::collections::HashMap;
+use time::{Duration, OffsetDateTime};
 
 fn default_device_req(device_code: &str) -> TokenRequest {
     TokenRequest {
@@ -57,7 +57,7 @@ async fn setup_store(
         "USER123".to_string(),
         client_id.to_string(),
         scope.to_string(),
-        Utc::now() + Duration::seconds(600),
+        OffsetDateTime::now_utc() + Duration::seconds(600),
         status,
     );
     devices.store_device_code(session).await.unwrap();
@@ -146,7 +146,7 @@ async fn test_device_expired() {
         "USER123".to_string(),
         "client1".to_string(),
         "openid".to_string(),
-        Utc::now() - Duration::seconds(600), // Expired
+        OffsetDateTime::now_utc() - Duration::seconds(600), // Expired
         DeviceCodeStatus::Approved(test_identity()),
     );
     devices.store_device_code(session).await.unwrap();
@@ -230,7 +230,7 @@ async fn test_device_concurrency() {
         "USER123".to_string(),
         "client1".to_string(),
         "openid".to_string(),
-        Utc::now() + Duration::seconds(600),
+        OffsetDateTime::now_utc() + Duration::seconds(600),
         DeviceCodeStatus::Approved(test_identity()),
     );
     devices.store_device_code(session).await.unwrap();
@@ -316,7 +316,7 @@ async fn test_device_flow_invalid_scope_does_not_consume_code() {
         "USRSCP".to_string(),
         "client1".to_string(),
         "openid admin".to_string(),
-        Utc::now() + Duration::seconds(600),
+        OffsetDateTime::now_utc() + Duration::seconds(600),
         DeviceCodeStatus::Approved(test_identity()),
     );
     devices.store_device_code(session).await.unwrap();

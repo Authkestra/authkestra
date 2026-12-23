@@ -65,7 +65,7 @@ jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 serde = { version = "1.0", features = ["derive"] }
 base64 = "0.22.1"
 uuid = { version = "1.0", features = ["v4"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 
 [features]
 default = ["engine", "rustls-aws-lc-rs"]

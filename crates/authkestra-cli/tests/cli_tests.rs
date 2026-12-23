@@ -773,6 +773,12 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         };
 
         let store_rs = render_store_rs(&cfg);
+        let cargo = render_cargo_toml("demo-app", &cfg, None);
+        assert!(!cargo.contains("chrono"));
+        assert!(cargo.contains("time = \"0.3\""));
+        assert!(!store_rs.contains("chrono::"));
+        assert!(store_rs.contains("session.expires_at.unix_timestamp()"));
+        assert!(store_rs.contains("time::OffsetDateTime::now_utc()"));
         assert_eq!(store_rs.matches("PoolOptions::new()").count(), 1);
         assert!(store_rs.contains("SqlxCredentialStore"));
         assert!(store_rs.contains(".migrate().await?;"));

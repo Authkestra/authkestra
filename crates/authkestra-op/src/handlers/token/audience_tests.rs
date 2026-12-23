@@ -14,8 +14,8 @@ use authkestra_engine::store::memory::MemoryStore;
 use authkestra_engine::store::KvStore;
 use authkestra_engine::token::{Audience, Claims};
 use base64::Engine;
-use chrono::{Duration, Utc};
 use std::collections::HashMap;
+use time::{Duration, OffsetDateTime};
 
 const AUDIENCES: [&str; 2] = ["api-a", "api-b"];
 
@@ -109,7 +109,7 @@ async fn authorization_code(allowed_audiences: &[&str]) -> TokenResponse {
         "https://cb".to_string(),
         "openid".to_string(),
         identity(),
-        Utc::now() + Duration::minutes(5),
+        OffsetDateTime::now_utc() + Duration::minutes(5),
         false,
     );
     code.code_challenge = Some(challenge);
@@ -171,7 +171,7 @@ async fn a_refreshed_access_token_keeps_the_configured_audiences_and_the_client(
             "client1".to_string(),
             identity(),
             "openid".to_string(),
-            Utc::now() + Duration::days(1),
+            OffsetDateTime::now_utc() + Duration::days(1),
             None,
         ))
         .await
@@ -207,7 +207,7 @@ async fn a_device_code_grant_names_the_configured_audiences_and_the_client() {
             "USERCODE".to_string(),
             "client1".to_string(),
             "openid".to_string(),
-            Utc::now() + Duration::seconds(600),
+            OffsetDateTime::now_utc() + Duration::seconds(600),
             DeviceCodeStatus::Approved(identity()),
         ))
         .await
@@ -246,7 +246,7 @@ async fn without_a_manager_issuer_codes_are_redeemed_with_the_ops_issuer() {
         "https://cb".to_string(),
         "openid".to_string(),
         identity(),
-        Utc::now() + Duration::minutes(5),
+        OffsetDateTime::now_utc() + Duration::minutes(5),
         false,
     );
     code.code_challenge = Some(
@@ -262,7 +262,7 @@ async fn without_a_manager_issuer_codes_are_redeemed_with_the_ops_issuer() {
             "USERCODE".to_string(),
             "client1".to_string(),
             "openid".to_string(),
-            Utc::now() + Duration::seconds(600),
+            OffsetDateTime::now_utc() + Duration::seconds(600),
             DeviceCodeStatus::Approved(identity()),
         ))
         .await

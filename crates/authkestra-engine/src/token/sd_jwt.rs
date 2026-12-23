@@ -412,7 +412,7 @@ impl TokenManager {
         disclosable_claims: Vec<DisclosableClaim>,
         mut extra: HashMap<String, Value>,
     ) -> Result<IssuedSdJwt, AuthError> {
-        let now = chrono::Utc::now().timestamp() as usize;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() as usize;
         let expiration = now + expires_in_secs as usize;
         let jti = super::take_jti(&mut extra);
         super::reject_named_claim_collisions(&extra)?;

@@ -3,10 +3,10 @@ use async_trait::async_trait;
 use authkestra_crypto_util::{decrypt_aes_256_gcm, encrypt_aes_256_gcm};
 use authkestra_engine::auth::state::Identity;
 use authkestra_engine::store::KvStore;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// Encrypted downstream token vault storing AES-256-GCM encrypted tokens at rest in `KvStore`.
 ///
@@ -127,7 +127,7 @@ impl DownstreamTokenBroker for EncryptedKvTokenVault {
         let token = record.token;
 
         if let Some(exp) = token.expires_at {
-            if Utc::now().timestamp() > exp {
+            if OffsetDateTime::now_utc().unix_timestamp() > exp {
                 tracing::warn!(
                     service = %service,
                     expires_at = exp,

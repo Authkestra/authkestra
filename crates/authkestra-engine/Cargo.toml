@@ -33,7 +33,7 @@ url = { workspace = true }
 http = "1"
 thiserror = "2.0.18"
 async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 sha2 = { workspace = true }
 # HMAC-SHA256 for stateless DPoP nonces (`token::dpop_nonce`). Already in the
 # lockfile through other RustCrypto users; the 0.12 line pairs with sha2 0.10.
@@ -93,9 +93,9 @@ rustls-no-provider = ["reqwest/rustls-no-provider"]
 
 memory = []
 redis = ["dep:redis"]
-sql-postgres = ["sqlx/postgres", "sqlx/chrono", "sqlx/runtime-tokio-rustls", "sqlx/json"]
-sql-mysql = ["sqlx/mysql", "sqlx/chrono", "sqlx/runtime-tokio-rustls", "sqlx/json"]
-sql-sqlite = ["sqlx/sqlite", "sqlx/chrono", "sqlx/runtime-tokio-rustls", "sqlx/json"]
+sql-postgres = ["sqlx/postgres", "sqlx/time", "sqlx/runtime-tokio-rustls", "sqlx/json"]
+sql-mysql = ["sqlx/mysql", "sqlx/time", "sqlx/runtime-tokio-rustls", "sqlx/json"]
+sql-sqlite = ["sqlx/sqlite", "sqlx/time", "sqlx/runtime-tokio-rustls", "sqlx/json"]
 webauthn = ["dep:webauthn-rs"]
 totp = ["dep:totp-rs"]
 # No optional dependency: the secret is CSPRNG bytes and a SHA-256 hash,

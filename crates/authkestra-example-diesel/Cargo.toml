@@ -15,10 +15,10 @@ publish = false
 authkestra-op = { workspace = true, default-features = false }
 authkestra-engine = { workspace = true, default-features = false }
 async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-diesel = { version = "2", features = ["sqlite", "r2d2", "chrono"] }
+diesel = { version = "2", features = ["sqlite", "r2d2", "time"] }
 libsqlite3-sys = { version = "0.30", features = ["bundled"] }
 tokio = { version = "1", features = ["rt"] }
 tracing = "0.1"

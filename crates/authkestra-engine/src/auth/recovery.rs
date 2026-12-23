@@ -415,7 +415,7 @@ mod tests {
         let mut attributes = HashMap::new();
         attributes.insert(
             IDENTITY_ATTR_AUTH_TIME.to_string(),
-            chrono::Utc::now().timestamp().to_string(),
+            time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
         );
         attributes.insert(
             IDENTITY_ATTR_STEP_UP_SATISFIED.to_string(),
@@ -535,7 +535,7 @@ mod tests {
         let mut stale = fresh("alice");
         stale.attributes.insert(
             IDENTITY_ATTR_AUTH_TIME.to_string(),
-            (chrono::Utc::now().timestamp() - 10_000).to_string(),
+            (time::OffsetDateTime::now_utc().unix_timestamp() - 10_000).to_string(),
         );
 
         assert!(m.generate(&stale, &gate(), 5).await.is_err());

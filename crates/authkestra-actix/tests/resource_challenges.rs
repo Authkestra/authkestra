@@ -97,7 +97,7 @@ fn sign_access_token(
 ) -> String {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(ISSUER_KID.to_string());
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut claims = serde_json::json!({
         "sub": sub,
         "exp": (now + 600) as usize,
@@ -129,7 +129,7 @@ fn dpop_proof(
     let mut claims = serde_json::json!({
         "htm": "GET",
         "htu": htu,
-        "iat": chrono::Utc::now().timestamp(),
+        "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
         "jti": jti,
         "ath": ath,
     });
@@ -158,7 +158,7 @@ async fn resource_step_up_answers_rfc9470_challenge_then_accepts_elevated_token(
     )
     .await;
 
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let low_acr = sign_access_token(&enc, "alice", Some("1"), Some(now), None);
     let refused = test::call_service(
         &app,
@@ -259,7 +259,7 @@ async fn resource_dpop_nonce_challenges_without_burning_jti_then_accepts_retry()
     assert_eq!(refused_body["error"], "use_dpop_nonce");
 
     // 2. Nonce from two windows earlier is also refused without burning the jti
-    let stale_nonce = nonces.issue_at(chrono::Utc::now().timestamp() - 600);
+    let stale_nonce = nonces.issue_at(time::OffsetDateTime::now_utc().unix_timestamp() - 600);
     let stale_proof = dpop_proof(
         &dpop_enc,
         &dpop_jwk,

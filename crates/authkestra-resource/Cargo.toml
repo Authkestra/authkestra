@@ -31,7 +31,7 @@ thiserror = "2.0.18"
 http = "1"
 base64 = "0.22.1"
 tracing = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 # Validating `ValidationConfig::dpop_resource_origin`'s shape properly
 # (scheme present, no query/fragment) instead of by hand-rolled string
 # checks — the same crate `authkestra_engine::token::dpop` already uses for

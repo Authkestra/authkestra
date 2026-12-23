@@ -1,5 +1,5 @@
 use authkestra_engine::auth::state::Identity;
-use authkestra_engine::chrono::{Duration, Utc};
+use authkestra_engine::time::{Duration, OffsetDateTime};
 use authkestra_op::client_assertion::ClientAssertionStore;
 use authkestra_op::code::{AuthorizationCode, AuthorizationCodeStore};
 use authkestra_op::device::{DeviceCodeSession, DeviceCodeStatus, DeviceCodeStore};
@@ -42,7 +42,7 @@ async fn run_authorization_code_store_tests<S: AuthorizationCodeStore>(store: &m
         "https://cb.example.com".to_string(),
         "openid".to_string(),
         test_identity(),
-        Utc::now() + Duration::minutes(5),
+        OffsetDateTime::now_utc() + Duration::minutes(5),
         false,
     );
 
@@ -86,7 +86,7 @@ async fn run_refresh_token_store_tests<S: RefreshTokenStore>(store: &mut S) {
         "client-1".to_string(),
         test_identity(),
         "openid offline_access".to_string(),
-        Utc::now() + Duration::days(30),
+        OffsetDateTime::now_utc() + Duration::days(30),
         None,
     );
 
@@ -154,7 +154,7 @@ async fn run_device_code_store_tests<S: DeviceCodeStore>(store: &mut S) {
         "CONF-USER-1".to_string(),
         "client-1".to_string(),
         "openid".to_string(),
-        Utc::now() + Duration::minutes(10),
+        OffsetDateTime::now_utc() + Duration::minutes(10),
         DeviceCodeStatus::Pending,
     );
 
@@ -232,7 +232,7 @@ async fn run_device_code_store_tests<S: DeviceCodeStore>(store: &mut S) {
 }
 
 pub async fn run_client_assertion_store_tests<S: ClientAssertionStore>(store: &mut S) {
-    let exp = Utc::now() + Duration::seconds(60);
+    let exp = OffsetDateTime::now_utc() + Duration::seconds(60);
 
     // 1. First record_jti succeeds
     let first = store.record_jti("unique-jti-1", exp).await.unwrap();
@@ -247,7 +247,7 @@ pub async fn run_client_assertion_store_tests<S: ClientAssertionStore>(store: &m
     assert!(another, "Different JTI must succeed");
 
     // 4. Expired timestamp returns false immediately
-    let past = Utc::now() - Duration::seconds(10);
+    let past = OffsetDateTime::now_utc() - Duration::seconds(10);
     let expired = store.record_jti("unique-jti-3", past).await.unwrap();
     assert!(
         !expired,

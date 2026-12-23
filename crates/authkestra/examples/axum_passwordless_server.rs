@@ -523,7 +523,7 @@ async fn establish_session(state: &AppState, identity: &Identity) -> String {
     let session = Session::new(
         session_id.clone(),
         identity.clone(),
-        chrono::Utc::now() + chrono::Duration::seconds(86400),
+        time::OffsetDateTime::now_utc() + time::Duration::seconds(86400),
     );
     let _ = state
         .session_store
@@ -948,7 +948,7 @@ async fn passkey_login_finish_handler(
             );
             identity.attributes.insert(
                 IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
             let session_id = establish_session(&state, &identity).await;
 
@@ -1140,7 +1140,7 @@ async fn magic_link_consume_handler(
             );
             identity.attributes.insert(
                 IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
             let session_id = establish_session(&state, &identity).await;
 
@@ -1365,7 +1365,7 @@ async fn otp_verify_handler(
                 .insert(IDENTITY_ATTR_AMR.to_string(), format!("otp {channel_name}"));
             identity.attributes.insert(
                 IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
             let session_id = establish_session(&state, &identity).await;
 
@@ -1549,7 +1549,7 @@ async fn recovery_redeem_handler(
             );
             identity.attributes.insert(
                 IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
             let remaining = state
                 .credential_store

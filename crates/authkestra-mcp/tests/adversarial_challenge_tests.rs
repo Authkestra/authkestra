@@ -8,17 +8,20 @@ use authkestra_mcp::{
     McpError, McpRouter, McpSecurityTier, ToolCallParams, ToolCallResult, ToolContext,
     ToolDefinition, APPROVAL_TOKEN_ARG_KEY, JSONRPC_VERSION, RPC_TOKEN_REPLAY_OR_EXPIRED,
 };
-use chrono::Utc;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 use tokio::sync::Barrier;
 
 fn make_human_identity(user_id: &str) -> Identity {
     let mut attributes = HashMap::new();
-    attributes.insert("auth_time".to_string(), Utc::now().timestamp().to_string());
+    attributes.insert(
+        "auth_time".to_string(),
+        OffsetDateTime::now_utc().unix_timestamp().to_string(),
+    );
     attributes.insert("step_up_satisfied".to_string(), "true".to_string());
     attributes.insert("scope".to_string(), "payments:transfer".to_string());
 
@@ -489,7 +492,7 @@ async fn test_adversarial_at_rest_storage_inspection() {
         refresh_token: Some(sensitive_refresh_token.to_string()),
         token_type: "Bearer".to_string(),
         scopes: vec![sensitive_scope_1.to_string(), sensitive_scope_2.to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault
@@ -620,7 +623,7 @@ async fn test_adversarial_aead_tamper_stress_matrix() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     let storage_key = EncryptedKvTokenVault::storage_key(&alice, "tamper_svc");
@@ -785,7 +788,7 @@ async fn test_adversarial_cross_tenant_isolation_matrix() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault

@@ -5,14 +5,17 @@ use authkestra_mcp::{
     canonicalize_json, compute_challenge_digest, McpError, McpRouter, McpSecurityTier,
     ToolCallParams, ToolCallResult, ToolContext, ToolDefinition, APPROVAL_TOKEN_ARG_KEY,
 };
-use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 fn make_human_identity(user_id: &str) -> Identity {
     let mut attributes = HashMap::new();
-    attributes.insert("auth_time".to_string(), Utc::now().timestamp().to_string());
+    attributes.insert(
+        "auth_time".to_string(),
+        OffsetDateTime::now_utc().unix_timestamp().to_string(),
+    );
     attributes.insert("step_up_satisfied".to_string(), "true".to_string());
     attributes.insert("scope".to_string(), "admin:finance".to_string());
 
@@ -1188,7 +1191,7 @@ async fn legacy_approvals_and_tokens_are_not_accepted() {
         ))
         .build();
     let caller = make_human_identity("caller");
-    let expires_at = Utc::now().timestamp() + 300;
+    let expires_at = OffsetDateTime::now_utc().unix_timestamp() + 300;
     let digest = compute_challenge_digest(
         "session",
         "legacy_eval",
@@ -1206,7 +1209,7 @@ async fn legacy_approvals_and_tokens_are_not_accepted() {
                 expires_at,
                 reproof_max_age_secs: 300,
                 reproof_require_step_up: true,
-                created_at: Utc::now().timestamp(),
+                created_at: OffsetDateTime::now_utc().unix_timestamp(),
             },
             Duration::from_secs(300),
         )
@@ -1224,7 +1227,7 @@ async fn legacy_approvals_and_tokens_are_not_accepted() {
                 approver_external_id: "approver".to_string(),
                 approver_provider_id: "provider".to_string(),
                 expires_at,
-                created_at: Utc::now().timestamp(),
+                created_at: OffsetDateTime::now_utc().unix_timestamp(),
             },
             Duration::from_secs(300),
         )

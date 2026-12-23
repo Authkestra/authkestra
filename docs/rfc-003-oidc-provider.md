@@ -112,7 +112,7 @@ pub struct AuthorizationCode {
     pub code_challenge: Option<String>,     // PKCE, mandatory for public clients
     pub code_challenge_method: Option<String>,
     pub identity: Identity,                 // re-uses authkestra_engine::Identity
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub expires_at: time::OffsetDateTime,
     pub used: bool,                         // single-use enforcement
 }
 

@@ -18,7 +18,7 @@ pub use crate::auth::{ErasedOAuthFlow, Session, SessionConfig, SessionStore};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-pub use chrono;
+pub use time;
 
 /// Context for an authentication flow.
 #[derive(Debug, Clone, Serialize, Deserialize)]
