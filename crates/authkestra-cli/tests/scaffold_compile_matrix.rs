@@ -98,6 +98,16 @@ fn scaffolded_projects_compile_across_matrix() {
             },
         ),
         (
+            "axum_stateless_sqlite_no_auth",
+            ProjectConfig {
+                framework: Framework::Axum,
+                mode: AuthMode::Stateless,
+                store: StoreBackend::Sqlite,
+                auth_methods: vec![],
+                capabilities: vec![],
+            },
+        ),
+        (
             "engine_full_sqlite",
             ProjectConfig {
                 framework: Framework::None,

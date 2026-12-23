@@ -57,14 +57,20 @@ pub fn render_store_rs(cfg: &ProjectConfig) -> String {
         let (pool_ty, pool_opts, db_marker) = sql_types(cfg.store);
         out.push_str(&format!("pub type DbPool = {pool_ty};\n\n"));
 
-        // connect_pool
-        out.push_str(
-            "/// Opens a single shared SQL connection pool configured from environment variables.\n\
-             pub async fn connect_pool(cfg: &AppConfig) -> Result<DbPool, Box<dyn std::error::Error>> {\n",
-        );
         if cfg.store == StoreBackend::Sqlite {
             out.push_str(
-                "    let is_memory = cfg.database_url.contains(\":memory:\");\n\
+                "/// Returns `true` if `url` targets an ephemeral in-memory SQLite database\n\
+                 /// (`:memory:` or a URI query parameter `mode=memory`).\n\
+                 pub fn is_sqlite_in_memory(url: &str) -> bool {\n\
+                 \x20   url.contains(\":memory:\")\n\
+                 \x20       || url\n\
+                 \x20           .split_once('?')\n\
+                 \x20           .map(|(_, q)| q.split('&').any(|pair| pair.eq_ignore_ascii_case(\"mode=memory\")))\n\
+                 \x20           .unwrap_or(false)\n\
+                 }\n\n\
+                 /// Opens a single shared SQL connection pool configured from environment variables.\n\
+                 pub async fn connect_pool(cfg: &AppConfig) -> Result<DbPool, Box<dyn std::error::Error>> {\n\
+                 \x20   let is_memory = is_sqlite_in_memory(&cfg.database_url);\n\
                  \x20   let mut max_connections = cfg.db_max_connections;\n\
                  \x20   if is_memory && max_connections > 1 {\n\
                  \x20       tracing::warn!(\n\
@@ -95,7 +101,9 @@ pub fn render_store_rs(cfg: &ProjectConfig) -> String {
             );
         } else {
             out.push_str(&format!(
-                "    let max_connections = cfg.db_max_connections;\n\
+                "/// Opens a single shared SQL connection pool configured from environment variables.\n\
+                 pub async fn connect_pool(cfg: &AppConfig) -> Result<DbPool, Box<dyn std::error::Error>> {{\n\
+                 \x20   let max_connections = cfg.db_max_connections;\n\
                  \x20   let pool = {pool_opts}::new()\n\
                  \x20       .max_connections(max_connections)\n\
                  \x20       .acquire_timeout(Duration::from_secs(cfg.db_acquire_timeout_secs))\n\
@@ -245,9 +253,10 @@ pub fn render_store_rs(cfg: &ProjectConfig) -> String {
         }
         StoreBackend::Postgres | StoreBackend::Sqlite | StoreBackend::Mysql => {
             let (_, _, db_marker) = sql_types(cfg.store);
-            if cfg.store == StoreBackend::Sqlite {
+            if cfg.store == StoreBackend::Sqlite && needs_sql_migrations(cfg) {
                 out.push_str(
-                    "    if !cfg.auto_migrate && cfg.database_url.contains(\":memory:\") {\n\
+                    "    if !cfg.auto_migrate && is_sqlite_in_memory(&cfg.database_url) {\n\
+                     \x20       tracing::error!(\"AUTHKESTRA_AUTO_MIGRATE=false cannot be used with an in-memory SQLite database\");\n\
                      \x20       return Err(\"AUTHKESTRA_AUTO_MIGRATE=false cannot be used with an ephemeral SQLite :memory: database; use a file-backed DATABASE_URL or enable auto-migrations\".into());\n\
                      \x20   }\n",
                 );

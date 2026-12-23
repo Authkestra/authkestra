@@ -2,7 +2,9 @@ use authkestra_cli::add::{build_add_plan, detect_framework, AddTarget};
 use authkestra_cli::config::{
     AuthMethod, AuthMode, Capability, Framework, ProjectConfig, StoreBackend,
 };
-use authkestra_cli::probe::{sanitize_crate_name, validate_package_name, ProjectProbe};
+use authkestra_cli::probe::{
+    render_gitignore, sanitize_crate_name, validate_package_name, ProjectProbe,
+};
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{
     render_auth_files, render_auth_mod_rs, render_cargo_toml, render_config_rs, render_env_example,
@@ -11,8 +13,8 @@ use authkestra_cli::templates::{
 };
 use authkestra_cli::tui::{
     detect_crate_name, format_collapsed_fitted, format_collapsed_line, format_option_row_fitted,
-    format_question_line, format_rail_line, print_intro, print_outro_init, truncate_to_width,
-    viewport_window,
+    format_question_line, format_rail_line, print_intro, print_outro_init,
+    print_outro_wizard_with_conflicts, truncate_to_width, viewport_window,
 };
 use authkestra_cli::write_files;
 use std::io::Cursor;
@@ -781,6 +783,7 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(store_rs.contains("AUTHKESTRA_AUTO_MIGRATE=false"));
         assert!(store_rs.contains("pub async fn migrate_database("));
         if store == StoreBackend::Sqlite {
+            assert!(store_rs.contains("pub fn is_sqlite_in_memory("));
             assert!(store_rs.contains(".min_connections(1)"));
             assert!(store_rs.contains(".idle_timeout(None)"));
             assert!(store_rs.contains(".max_lifetime(None)"));
@@ -798,6 +801,8 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
         assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KEY_PATH"));
         assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KEY_PEM"));
         assert!(config_rs.contains("AUTHKESTRA_OP_SIGNING_KID"));
+        assert!(config_rs.contains("optional_var(\"AUTHKESTRA_OP_SIGNING_KID\", \"op-key-1\")"));
+        assert!(config_rs.contains("authkestra::core::TokenManager::new_asymmetric("));
         assert!(!config_rs.contains("AUTHKESTRA_TOKEN_SECRET"));
         assert!(config_rs.contains("SSF_ISSUER"));
         assert!(config_rs.contains("SSF_ALGORITHM"));
@@ -894,6 +899,23 @@ fn templates_cover_redis_placeholder_sql_shared_pool_config_routes_and_security(
     assert!(render_store_rs(&stateless_sql).contains("no Authkestra SQL tables require migration"));
     assert!(render_routes_rs(&stateless_sql).contains("AuthToken"));
     assert!(render_routes_rs(&stateless_sql).contains("mcp_identity_handoff"));
+
+    // 4. Stateless no-auth SQLite (no OP) omits the disabled-migration :memory: rejection.
+    let stateless_sqlite = ProjectConfig {
+        framework: Framework::Axum,
+        mode: AuthMode::Stateless,
+        store: StoreBackend::Sqlite,
+        auth_methods: vec![],
+        capabilities: vec![],
+    };
+    let stateless_sqlite_store = render_store_rs(&stateless_sqlite);
+    assert!(stateless_sqlite_store.contains("pub fn is_sqlite_in_memory("));
+    assert!(stateless_sqlite_store.contains("no Authkestra SQL tables require migration"));
+    assert!(!stateless_sqlite_store
+        .contains("cannot be used with an ephemeral SQLite :memory: database"));
+
+    // 5. Generated .gitignore excludes the default OP signing key path.
+    assert!(render_gitignore().content.contains("op-signing-key.pem"));
 }
 
 #[test]
@@ -908,6 +930,8 @@ fn write_files_refuses_legacy_auth_rs_even_with_force() {
 
     let dry = write_files(tmp.path(), &files, true, true).unwrap();
     assert!(dry.skipped.contains(&legacy));
+    assert!(dry.legacy_conflicts.contains(&legacy));
+    assert!(dry.written.is_empty());
     assert!(!tmp.path().join("src/auth/mod.rs").exists());
 
     for force in [false, true] {
@@ -920,6 +944,55 @@ fn write_files_refuses_legacy_auth_rs_even_with_force() {
         );
         assert!(!tmp.path().join("src/auth/mod.rs").exists());
     }
+
+    // CLI non-TUI dry-run reports the legacy conflict and does not list src/auth/mod.rs under "would write".
+    let bin = env!("CARGO_BIN_EXE_ak");
+    let out = Command::new(bin)
+        .args([
+            "init",
+            "--dry-run",
+            "--yes",
+            "--dir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("blocked by conflicting legacy module"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("auth.rs"), "stdout: {stdout}");
+    assert!(!stdout.contains("would write"), "stdout: {stdout}");
+
+    // TUI dry-run outro surfaces both legacy and existing conflicts.
+    std::env::set_var("NO_COLOR", "1");
+    let mut buf = Vec::new();
+    let existing = tmp.path().join(".env.example");
+    print_outro_wizard_with_conflicts(
+        &mut buf,
+        &[],
+        std::slice::from_ref(&legacy),
+        std::slice::from_ref(&existing),
+        None,
+        "cargo add authkestra",
+        true,
+    )
+    .unwrap();
+    std::env::remove_var("NO_COLOR");
+    let tui_out = String::from_utf8(buf).unwrap();
+    assert!(
+        tui_out.contains("blocked by legacy module"),
+        "tui_out: {tui_out}"
+    );
+    assert!(tui_out.contains("auth.rs"), "tui_out: {tui_out}");
+    assert!(
+        tui_out.contains("blocked by existing file"),
+        "tui_out: {tui_out}"
+    );
+    assert!(tui_out.contains(".env.example"), "tui_out: {tui_out}");
+    assert!(!tui_out.contains("would write"), "tui_out: {tui_out}");
 }
 
 #[test]

@@ -111,8 +111,9 @@ pub fn render_env_example(cfg: &ProjectConfig) -> String {
         out.push_str("# In production with a DML-only DB role, set AUTHKESTRA_AUTO_MIGRATE=false and run `--migrate` separately.\n");
     }
     if cfg.has_cap(Capability::Op) {
-        out.push_str("# Generate an RSA key for RS256 OP signing (or supply inline AUTHKESTRA_OP_SIGNING_KEY_PEM):\n");
-        out.push_str("#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out op-signing-key.pem\n");
+        out.push_str("# Generate an RSA key for RS256 OP signing (or supply inline AUTHKESTRA_OP_SIGNING_KEY_PEM).\n");
+        out.push_str("# Keep op-signing-key.pem out of Git (add it to .gitignore in existing repos or store it outside the repo):\n");
+        out.push_str("#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out op-signing-key.pem && chmod 600 op-signing-key.pem\n");
     }
     for (k, v) in cfg.env_vars() {
         out.push_str(&format!("{k}={v}\n"));
@@ -162,9 +163,14 @@ pub fn render_readme(project_name: &str, cfg: &ProjectConfig) -> String {
              The OP signs ID tokens with RS256 and publishes the matching public JWK at `/jwks.json`. \
              Generate a persistent RSA private key and point `AUTHKESTRA_OP_SIGNING_KEY_PATH` to it \
              (or set `AUTHKESTRA_OP_SIGNING_KEY_PEM` inline):\n\n\
-             ```sh\nopenssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out op-signing-key.pem\n```\n\n\
+             ```sh\nopenssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out op-signing-key.pem && chmod 600 op-signing-key.pem\n```\n\n\
+             Never commit the private signing key to source control. Fresh `--git` projects list \
+             `op-signing-key.pem` in `.gitignore`; in existing repositories, add it to `.gitignore` \
+             or store the key outside the repository.\n\n\
              Each distinct `AUTHKESTRA_OP_ISSUER` must use an isolated database or Redis instance/DB, \
-             because client and grant records are not partitioned by issuer.\n",
+             because client and grant records are not partitioned by issuer.\n\n\
+             `/authorize` redirects unauthenticated browsers to `/login`; wire `/login` to your \
+             chosen login entry point (for example `/auth/login/{provider}`).\n",
         );
     }
 

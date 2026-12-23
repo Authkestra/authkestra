@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 pub struct WriteReport {
     pub written: Vec<PathBuf>,
     pub skipped: Vec<PathBuf>,
+    pub legacy_conflicts: Vec<PathBuf>,
 }
 
 fn rollback_created(created: &[(PathBuf, Vec<u8>)]) {
@@ -88,13 +89,21 @@ pub fn write_files(
 
     let mut written = Vec::new();
     let mut created: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    let skipped = if dry_run {
-        let mut all = legacy_conflicts;
-        all.extend(conflicts);
-        all
+    let (skipped, reported_legacy) = if dry_run {
+        let mut all = legacy_conflicts.clone();
+        all.extend(conflicts.clone());
+        (all, legacy_conflicts)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
+
+    if dry_run && (!reported_legacy.is_empty() || !conflicts.is_empty()) {
+        return Ok(WriteReport {
+            written,
+            skipped,
+            legacy_conflicts: reported_legacy,
+        });
+    }
 
     for file in files {
         let dest = base_dir.join(&file.path);
@@ -138,5 +147,9 @@ pub fn write_files(
         written.push(dest);
     }
 
-    Ok(WriteReport { written, skipped })
+    Ok(WriteReport {
+        written,
+        skipped,
+        legacy_conflicts: reported_legacy,
+    })
 }

@@ -516,7 +516,7 @@ pub trait OpExt {
     /// Registers OP routes directly on `cfg` without an empty `web::scope("")` prefix.
     ///
     /// Prefer this over [`OpExt::op_actix_scope`] when mounting sibling services such as
-    /// `mcp_actix_scope("/mcp")` or [`crate::ssf::configure_ssf_routes`], because an empty
+    /// `mcp_actix_scope("/mcp")` or `crate::ssf::configure_ssf_routes`, because an empty
     /// prefix scope intercepts unrelated paths before subsequent services are evaluated.
     fn configure_op_routes(&self, cfg: &mut web::ServiceConfig);
 }

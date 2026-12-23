@@ -105,7 +105,7 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     if has_op {
         out.push_str("    pub op_issuer: String,\n");
         out.push_str("    pub op_signing_key_pem: Vec<u8>,\n");
-        out.push_str("    pub op_signing_kid: Option<String>,\n");
+        out.push_str("    pub op_signing_kid: String,\n");
     }
     if has_ssf {
         out.push_str("    pub ssf_issuer: String,\n");
@@ -234,31 +234,53 @@ pub fn render_config_rs(cfg: &ProjectConfig) -> String {
     if has_op {
         out.push_str(
             "        let op_issuer = optional_var(\"AUTHKESTRA_OP_ISSUER\", \"http://localhost:3000\");\n\
-             \x20       let op_signing_kid = std::env::var(\"AUTHKESTRA_OP_SIGNING_KID\")\n\
-             \x20           .ok()\n\
-             \x20           .map(|v| v.trim().to_string())\n\
-             \x20           .filter(|v| !v.is_empty());\n\
-             \x20       let op_signing_key_pem = match (\n\
+             \x20       let op_signing_kid = optional_var(\"AUTHKESTRA_OP_SIGNING_KID\", \"op-key-1\");\n\
+             \x20       let (op_signing_key_source, op_signing_key_pem) = match (\n\
              \x20           std::env::var(\"AUTHKESTRA_OP_SIGNING_KEY_PEM\").ok().filter(|v| !v.trim().is_empty()),\n\
              \x20           std::env::var(\"AUTHKESTRA_OP_SIGNING_KEY_PATH\").ok().filter(|v| !v.trim().is_empty()),\n\
              \x20       ) {\n\
-             \x20           (Some(inline_pem), _) => inline_pem.replace(\"\\\\n\", \"\\n\").into_bytes(),\n\
+             \x20           (Some(inline_pem), _) => {\n\
+             \x20               tracing::debug!(\"loading OP signing key from AUTHKESTRA_OP_SIGNING_KEY_PEM\");\n\
+             \x20               (\"AUTHKESTRA_OP_SIGNING_KEY_PEM\", inline_pem.replace(\"\\\\n\", \"\\n\").into_bytes())\n\
+             \x20           }\n\
              \x20           (None, Some(path)) => match std::fs::read(&path) {\n\
-             \x20               Ok(bytes) if !bytes.is_empty() => bytes,\n\
+             \x20               Ok(bytes) if !bytes.is_empty() => {\n\
+             \x20                   tracing::debug!(path = %path, \"loaded OP signing key from AUTHKESTRA_OP_SIGNING_KEY_PATH\");\n\
+             \x20                   (\"AUTHKESTRA_OP_SIGNING_KEY_PATH\", bytes)\n\
+             \x20               }\n\
              \x20               Ok(_) => {\n\
+             \x20                   tracing::warn!(path = %path, \"OP signing key file is empty\");\n\
              \x20                   errors.push(format!(\"AUTHKESTRA_OP_SIGNING_KEY_PATH '{path}' is empty\"));\n\
-             \x20                   Vec::new()\n\
+             \x20                   (\"AUTHKESTRA_OP_SIGNING_KEY_PATH\", Vec::new())\n\
              \x20               }\n\
              \x20               Err(err) => {\n\
+             \x20                   tracing::warn!(path = %path, error = %err, \"failed to read OP signing key file\");\n\
              \x20                   errors.push(format!(\"failed to read AUTHKESTRA_OP_SIGNING_KEY_PATH '{path}': {err}\"));\n\
-             \x20                   Vec::new()\n\
+             \x20                   (\"AUTHKESTRA_OP_SIGNING_KEY_PATH\", Vec::new())\n\
              \x20               }\n\
              \x20           },\n\
              \x20           (None, None) => {\n\
+             \x20               tracing::warn!(\"missing OP signing key configuration\");\n\
              \x20               errors.push(\"either AUTHKESTRA_OP_SIGNING_KEY_PEM or AUTHKESTRA_OP_SIGNING_KEY_PATH is required for RS256 OP signing\".to_string());\n\
-             \x20               Vec::new()\n\
+             \x20               (\"AUTHKESTRA_OP_SIGNING_KEY_PEM\", Vec::new())\n\
              \x20           }\n\
-             \x20       };\n",
+             \x20       };\n\
+             \x20       if !op_signing_key_pem.is_empty() {\n\
+             \x20           if let Err(err) = authkestra::core::TokenManager::new_asymmetric(\n\
+             \x20               &op_signing_key_pem,\n\
+             \x20               Some(op_issuer.clone()),\n\
+             \x20               Some(op_signing_kid.clone()),\n\
+             \x20           ) {\n\
+             \x20               tracing::warn!(\n\
+             \x20                   source = op_signing_key_source,\n\
+             \x20                   error = %err,\n\
+             \x20                   \"invalid OP signing key PEM\"\n\
+             \x20               );\n\
+             \x20               errors.push(format!(\n\
+             \x20                   \"{op_signing_key_source} is not a valid RS256 private key PEM: {err}\"\n\
+             \x20               ));\n\
+             \x20           }\n\
+             \x20       }\n",
         );
     }
     if has_ssf {

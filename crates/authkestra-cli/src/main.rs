@@ -8,8 +8,8 @@ use authkestra_cli::probe::{
 use authkestra_cli::prompt::{prompt_add, prompt_config};
 use authkestra_cli::templates::{render_init_files, render_new_files};
 use authkestra_cli::tui::{
-    print_outro_add, print_outro_wizard, prompt_add_tui, prompt_wizard_tui, GitNote, WizardOptions,
-    WizardResult,
+    print_outro_add, print_outro_wizard, print_outro_wizard_with_conflicts, prompt_add_tui,
+    prompt_wizard_tui, GitNote, WizardOptions, WizardResult,
 };
 use authkestra_cli::write_files;
 use clap::{Args, Parser, Subcommand};
@@ -402,23 +402,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             let next_cmd = format_init_next_cmd(&dir, init_cargo, probe.has_env, &cfg);
 
+            let existing_conflicts: Vec<PathBuf> = report
+                .skipped
+                .iter()
+                .filter(|p| !report.legacy_conflicts.contains(p))
+                .cloned()
+                .collect();
+
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_wizard(
+                print_outro_wizard_with_conflicts(
                     &mut stdout,
                     &report.written,
+                    &report.legacy_conflicts,
+                    &existing_conflicts,
                     git_note.as_ref(),
                     &next_cmd,
                     dry_run,
                 )?;
             } else {
-                if dry_run {
-                    println!("Dry run — would write:");
-                } else {
-                    println!("Initialized Authkestra in {}:", dir.display());
+                if !report.written.is_empty() || !dry_run {
+                    if dry_run {
+                        println!("Dry run — would write:");
+                    } else {
+                        println!("Initialized Authkestra in {}:", dir.display());
+                    }
+                    for path in &report.written {
+                        println!("  {}", path.display());
+                    }
                 }
-                for path in report.written {
-                    println!("  {}", path.display());
+                if !report.legacy_conflicts.is_empty() {
+                    println!(
+                        "Dry run — blocked by conflicting legacy module file(s) (move or remove to avoid rustc E0761):"
+                    );
+                    for path in &report.legacy_conflicts {
+                        println!("  {}", path.display());
+                    }
+                }
+                if !existing_conflicts.is_empty() {
+                    println!(
+                        "Dry run — blocked by existing file(s) (re-run with --force to overwrite):"
+                    );
+                    for path in &existing_conflicts {
+                        println!("  {}", path.display());
+                    }
                 }
                 if let Some(note) = git_note {
                     match note {
@@ -501,23 +528,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "cd {q} && cp .env.example .env  # edit .env with real secrets, then run: cargo run"
                 )
             };
+            let existing_conflicts: Vec<PathBuf> = report
+                .skipped
+                .iter()
+                .filter(|p| !report.legacy_conflicts.contains(p))
+                .cloned()
+                .collect();
+
             if used_tui {
                 let mut stdout = io::stdout();
-                print_outro_wizard(
+                print_outro_wizard_with_conflicts(
                     &mut stdout,
                     &report.written,
+                    &report.legacy_conflicts,
+                    &existing_conflicts,
                     git_note.as_ref(),
                     &next_cmd,
                     dry_run,
                 )?;
             } else {
-                if dry_run {
-                    println!("Dry run — would create:");
-                } else {
-                    println!("Created project {name}:");
+                if !report.written.is_empty() || !dry_run {
+                    if dry_run {
+                        println!("Dry run — would create:");
+                    } else {
+                        println!("Created project {name}:");
+                    }
+                    for path in &report.written {
+                        println!("  {}", path.display());
+                    }
                 }
-                for path in report.written {
-                    println!("  {}", path.display());
+                if !report.legacy_conflicts.is_empty() {
+                    println!(
+                        "Dry run — blocked by conflicting legacy module file(s) (move or remove to avoid rustc E0761):"
+                    );
+                    for path in &report.legacy_conflicts {
+                        println!("  {}", path.display());
+                    }
+                }
+                if !existing_conflicts.is_empty() {
+                    println!(
+                        "Dry run — blocked by existing file(s) (re-run with --force to overwrite):"
+                    );
+                    for path in &existing_conflicts {
+                        println!("  {}", path.display());
+                    }
                 }
                 if let Some(note) = git_note {
                     match note {

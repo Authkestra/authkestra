@@ -296,6 +296,18 @@ pub fn print_outro_wizard<W: Write>(
     next_cmd: &str,
     dry_run: bool,
 ) -> io::Result<()> {
+    print_outro_wizard_with_conflicts(out, written, &[], &[], git_note, next_cmd, dry_run)
+}
+
+pub fn print_outro_wizard_with_conflicts<W: Write>(
+    out: &mut W,
+    written: &[PathBuf],
+    legacy_conflicts: &[PathBuf],
+    existing_conflicts: &[PathBuf],
+    git_note: Option<&GitNote>,
+    next_cmd: &str,
+    dry_run: bool,
+) -> io::Result<()> {
     let color = use_color();
     write_styled(out, "│", Some(COLOR_RAIL), None, false, color)?;
     writeln!(out)?;
@@ -311,6 +323,38 @@ pub fn print_outro_wizard<W: Write>(
             out,
             &format!("{verb} {}", path.display()),
             Some(COLOR_EMERALD),
+            None,
+            false,
+            color,
+        )?;
+        writeln!(out)?;
+    }
+    for path in legacy_conflicts {
+        write_styled(out, "!", Some(COLOR_WARN), None, true, color)?;
+        write!(out, "  ")?;
+        write_styled(
+            out,
+            &format!(
+                "Dry run — blocked by legacy module {} (move or remove to avoid rustc E0761)",
+                path.display()
+            ),
+            Some(COLOR_WARN),
+            None,
+            false,
+            color,
+        )?;
+        writeln!(out)?;
+    }
+    for path in existing_conflicts {
+        write_styled(out, "!", Some(COLOR_WARN), None, true, color)?;
+        write!(out, "  ")?;
+        write_styled(
+            out,
+            &format!(
+                "Dry run — blocked by existing file {} (re-run with --force to overwrite)",
+                path.display()
+            ),
+            Some(COLOR_WARN),
             None,
             false,
             color,

@@ -223,7 +223,7 @@ pub fn render_auth_mod_rs(cfg: &ProjectConfig) -> String {
              \x20   let token_manager = Arc::new(TokenManager::new_asymmetric(\n\
              \x20       &cfg.op_signing_key_pem,\n\
              \x20       Some(cfg.op_issuer.clone()),\n\
-             \x20       cfg.op_signing_kid.clone(),\n\
+             \x20       Some(cfg.op_signing_kid.clone()),\n\
              \x20   )?);\n\
              \x20   let builder = builder.token_manager(token_manager);\n",
         );

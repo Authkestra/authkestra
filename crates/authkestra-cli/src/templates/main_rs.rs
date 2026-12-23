@@ -7,7 +7,8 @@ pub fn render_main_rs(cfg: &ProjectConfig) -> String {
 
     let migrate_block = if cfg.store == StoreBackend::Sqlite {
         "    if std::env::args().any(|arg| arg == \"--migrate\") {\n\
-         \x20       if cfg.database_url.contains(\":memory:\") {\n\
+         \x20       if auth::store::is_sqlite_in_memory(&cfg.database_url) {\n\
+         \x20           tracing::error!(\"cannot run standalone --migrate against an ephemeral SQLite in-memory database\");\n\
          \x20           return Err(\"cannot run standalone --migrate against an ephemeral SQLite :memory: database; configure a file-backed DATABASE_URL\".into());\n\
          \x20       }\n\
          \x20       let pool = auth::store::connect_pool(&cfg).await?;\n\
