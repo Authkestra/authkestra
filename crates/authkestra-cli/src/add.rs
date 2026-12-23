@@ -266,6 +266,8 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
     let has_sql = !sql_drivers.is_empty();
     let has_mcp = items.contains(&AddTarget::Mcp);
     let has_op = items.contains(&AddTarget::Op);
+    let has_policy = items.contains(&AddTarget::Policy);
+    let has_ssf = items.contains(&AddTarget::Ssf);
 
     for item in items {
         push(item.cargo_feature());
@@ -273,6 +275,10 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
 
     if has_mcp {
         push("memory");
+    }
+
+    if has_policy {
+        push("resource");
     }
 
     let mut cargo_add = format!("cargo add authkestra --features {}", features.join(","));
@@ -286,6 +292,9 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
                 "\ncargo add authkestra-store-sqlx --features {drivers}"
             ));
         }
+    }
+    if has_ssf {
+        cargo_add.push_str("\ncargo add jsonwebtoken --features rust_crypto");
     }
 
     let mut env_vars = Vec::new();
@@ -335,6 +344,14 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
             }
             AddTarget::Op => {
                 env_vars.push(("AUTHKESTRA_OP_ISSUER", "http://localhost:3000"));
+                env_vars.push(("AUTHKESTRA_OP_SIGNING_KEY_PATH", "./op-signing-key.pem"));
+                env_vars.push(("AUTHKESTRA_OP_SIGNING_KID", "op-key-1"));
+            }
+            AddTarget::Ssf => {
+                env_vars.push(("SSF_ISSUER", "https://idp.example.com/"));
+                env_vars.push(("SSF_AUDIENCE", "http://localhost:3000/ssf/events"));
+                env_vars.push(("SSF_ALGORITHM", "HS256"));
+                env_vars.push(("SSF_VERIFICATION_KEY", "replace-with-ssf-verification-key"));
             }
             AddTarget::Redis => {
                 env_vars.push(("REDIS_URL", "redis://127.0.0.1:6379"));
@@ -517,7 +534,7 @@ pub fn build_add_plan(items: &[AddTarget], framework: Framework) -> AddPlan {
     }
 
     let mut lines = Vec::new();
-    lines.push("// Add to src/auth.rs:".to_string());
+    lines.push("// Add to src/auth/ (config.rs, store.rs, mod.rs, routes.rs):".to_string());
     lines.extend(imports);
     lines.extend(store_lines);
     lines.extend(body_lines);

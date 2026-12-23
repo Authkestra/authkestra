@@ -2786,6 +2786,72 @@ mod sqlite_tests {
             DeviceCodeStatus::Approved(_)
         ));
     }
+
+    #[tokio::test]
+    async fn test_sqlite_memory_pool_preserves_schema_after_cancelled_acquires() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .idle_timeout(None)
+            .max_lifetime(None)
+            .test_before_acquire(false)
+            .acquire_timeout(std::time::Duration::from_secs(10))
+            .connect("sqlite::memory:")
+            .await
+            .expect("connect sqlite::memory: pool");
+
+        let store = SqlxOpStore::<sqlx::Sqlite>::new(pool.clone());
+        store.migrate().await.expect("migrate sqlite::memory:");
+
+        sqlx::query(
+            "INSERT INTO authkestra_oauth_clients (client_id, client_secret_hash, require_pkce, redirect_uris, grant_types, scopes, allowed_audiences)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("persist_client")
+        .bind("hash")
+        .bind(true)
+        .bind(sqlx::types::Json(vec!["http://localhost/cb"]))
+        .bind(sqlx::types::Json(vec!["authorization_code"]))
+        .bind(sqlx::types::Json(vec!["openid"]))
+        .bind(sqlx::types::Json(vec!["aud"]))
+        .execute(&pool)
+        .await
+        .expect("insert test client");
+
+        // Hold the sole connection while cancelling queued acquire futures (timeout and immediate drop).
+        let held = pool.acquire().await.expect("acquire sole connection");
+        let timed_out =
+            tokio::time::timeout(std::time::Duration::from_millis(15), pool.acquire()).await;
+        assert!(
+            timed_out.is_err(),
+            "queued acquire must time out while held"
+        );
+        {
+            use std::future::Future;
+            use std::task::{Context, Poll, Waker};
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            let mut fut = Box::pin(pool.acquire());
+            assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Pending));
+            drop(fut);
+        }
+        drop(held);
+
+        // Immediately poll and drop an acquire when the connection is available too.
+        {
+            let fut = pool.acquire();
+            drop(fut);
+        }
+
+        // Schema and inserted row must remain intact.
+        let count: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM authkestra_oauth_clients WHERE client_id = ?")
+                .bind("persist_client")
+                .fetch_one(&pool)
+                .await
+                .expect("query migrated schema after cancelled acquires");
+        assert_eq!(count.0, 1);
+    }
 }
 
 #[cfg(all(test, feature = "mysql"))]

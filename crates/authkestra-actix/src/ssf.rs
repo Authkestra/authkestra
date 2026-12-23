@@ -14,6 +14,17 @@ pub fn ssf_actix_scope(receiver: Arc<PushReceiver>) -> Scope {
         .route("/ssf/events", web::post().to(handle_ssf_events))
 }
 
+/// Registers SSF push delivery routes directly on `cfg` without an empty `web::scope("")` prefix.
+///
+/// Prefer this over [`ssf_actix_scope`] when mounting sibling services (such as OP or MCP) on the
+/// same Actix `App`, because an empty prefix scope intercepts unrelated paths before subsequent
+/// services are evaluated.
+pub fn configure_ssf_routes(cfg: &mut web::ServiceConfig, receiver: Arc<PushReceiver>) {
+    cfg.app_data(web::Data::new(receiver))
+        .route("/.well-known/ssf/events", web::post().to(handle_ssf_events))
+        .route("/ssf/events", web::post().to(handle_ssf_events));
+}
+
 async fn handle_ssf_events(
     receiver: web::Data<Arc<PushReceiver>>,
     req: HttpRequest,

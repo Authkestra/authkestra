@@ -172,7 +172,7 @@ pub fn sanitize_crate_name(dir: &Path) -> String {
 pub fn render_gitignore() -> GeneratedFile {
     GeneratedFile {
         path: ".gitignore".to_string(),
-        content: "/target\n.env\n.env.local\n".to_string(),
+        content: "/target\n.env\n.env.local\nop-signing-key.pem\n".to_string(),
     }
 }
 
