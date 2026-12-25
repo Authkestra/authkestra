@@ -113,6 +113,17 @@ Standards covered: OAuth 2.1, OpenID Connect (client and provider), WebAuthn/Pas
 - **SD-JWT (Selective Disclosure)**: issue a single JWT with selectively disclosable claims (`draft-ietf-oauth-selective-disclosure-jwt`) so the holder chooses which claims to reveal per presentation.
 - **AI agent and MCP tool security**: `authkestra-mcp` provides three-tier access control (`Public`, `Scoped`, `HumanApproved`), RFC 8785 JCS parameter binding, passkey/WebAuthn step-up approval, single-use `AtomicConsume` execution proofs, and AES-256-GCM downstream token brokering.
 
+## Where Authkestra is heading
+
+Authkestra is built as an embedded protocol engine meant to stay relevant five years out without taking over your user database or requiring an external IdP. On top of what ships in `v0.17`, the longer-term protocol track focuses on four areas:
+
+- **Post-quantum crypto-agility**: protocol-layer ML-DSA tokens and PQC WebAuthn built on audited primitive crates (`RustCrypto`, `aws-lc-rs`) as W3C, FIDO, and IETF specs finalize. (WebAuthn Level 3 currently ships without PQC, and `webauthn-rs` has no ML-DSA hook yet.)
+- **GNAP (RFC 9635) and Verifiable Credentials**: intent-driven grant negotiation, OIDC4VP, eIDAS 2.0 wallet interoperability, and unlinkable BBS+ proofs building on shipped SD-JWT support.
+- **Full SSF/CAEP continuous trust**: adding Security Event Token transmission and risk-based session attenuation alongside the shipped push receiver.
+- **High-assurance legacy migration engine**: dedicated one-way migration for legacy password hashes and SAML assertions onto passkeys and OIDC, verified against live databases (PostgreSQL, MySQL, SQLite) rather than mocks.
+
+See the [Protocol Roadmap](https://docs.authkestra.com/concepts/roadmap/) and [`docs/roadmap.md`](docs/roadmap.md) for current status and upstream blockers.
+
 ## Workspace crates
 
 | Crate | Description |
