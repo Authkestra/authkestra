@@ -8,12 +8,12 @@ use crate::resource_metadata::ProtectedResourceMetadata;
 use crate::security::McpSecurityTier;
 use authkestra_engine::auth::state::Identity;
 use authkestra_engine::store::AtomicConsume;
-use chrono::Utc;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Type alias for boxed asynchronous tool handler functions.
@@ -420,7 +420,8 @@ impl McpRouter {
                 let Some(execution_token) = execution_token_opt else {
                     // No execution token provided -> Mint PendingApprovalChallenge and return elicitation
                     let approval_id = Uuid::new_v4().to_string();
-                    let expires_at = Utc::now().timestamp() + *approval_ttl_secs as i64;
+                    let expires_at =
+                        OffsetDateTime::now_utc().unix_timestamp() + *approval_ttl_secs as i64;
                     let jcs_bytes = canonicalize_approval_arguments(&raw_args)?;
                     let challenge_digest =
                         compute_challenge_digest(&session_id, &tool.name, &jcs_bytes, expires_at);
@@ -433,7 +434,7 @@ impl McpRouter {
                         expires_at,
                         reproof_max_age_secs: reproof.max_age_secs,
                         reproof_require_step_up: reproof.require_step_up,
-                        created_at: Utc::now().timestamp(),
+                        created_at: OffsetDateTime::now_utc().unix_timestamp(),
                     };
 
                     tracing::info!(
@@ -500,7 +501,7 @@ impl McpRouter {
                     return Err(McpError::ParameterMismatch);
                 }
 
-                if Utc::now().timestamp() > record.expires_at {
+                if OffsetDateTime::now_utc().unix_timestamp() > record.expires_at {
                     tracing::warn!(expires_at = record.expires_at, "execution record expired");
                     return Err(McpError::TokenReplayOrExpired);
                 }
@@ -637,11 +638,12 @@ impl McpRouter {
             approver_external_id: human_identity.external_id.clone(),
             approver_provider_id: human_identity.provider_id.clone(),
             expires_at: challenge.expires_at,
-            created_at: Utc::now().timestamp(),
+            created_at: OffsetDateTime::now_utc().unix_timestamp(),
         };
 
         let exec_key = format!("mcp:v2:exec:{}", execution_token);
-        let ttl_secs = (challenge.expires_at - Utc::now().timestamp()).max(1) as u64;
+        let ttl_secs =
+            (challenge.expires_at - OffsetDateTime::now_utc().unix_timestamp()).max(1) as u64;
         self.execution_store
             .set(&exec_key, record, Duration::from_secs(ttl_secs))
             .await

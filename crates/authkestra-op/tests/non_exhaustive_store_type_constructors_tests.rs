@@ -17,7 +17,7 @@ use authkestra_op::code::AuthorizationCode;
 use authkestra_op::device::{DeviceCodeSession, DeviceCodeStatus};
 use authkestra_op::handlers::token::TokenRequest;
 use authkestra_op::refresh::RefreshToken;
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 
 fn test_identity() -> Identity {
     Identity {
@@ -31,7 +31,7 @@ fn test_identity() -> Identity {
 
 #[test]
 fn authorization_code_is_constructible_and_used_is_not_silently_defaulted() {
-    let expires_at = Utc::now() + Duration::seconds(60);
+    let expires_at = OffsetDateTime::now_utc() + Duration::seconds(60);
 
     let mut code = AuthorizationCode::new(
         "code-1".to_string(),
@@ -53,7 +53,7 @@ fn authorization_code_is_constructible_and_used_is_not_silently_defaulted() {
 
 #[test]
 fn device_code_session_is_constructible() {
-    let expires_at = Utc::now() + Duration::seconds(60);
+    let expires_at = OffsetDateTime::now_utc() + Duration::seconds(60);
 
     let session = DeviceCodeSession::new(
         "device-1".to_string(),
@@ -68,7 +68,7 @@ fn device_code_session_is_constructible() {
 
 #[test]
 fn refresh_token_is_constructible() {
-    let expires_at = Utc::now() + Duration::seconds(60);
+    let expires_at = OffsetDateTime::now_utc() + Duration::seconds(60);
 
     let refresh = RefreshToken::new(
         "refresh-1".to_string(),
@@ -90,7 +90,7 @@ fn token_request_is_constructible() {
 
 #[test]
 fn enrolment_challenge_is_constructible() {
-    let expires_at = Utc::now() + Duration::seconds(60);
+    let expires_at = OffsetDateTime::now_utc() + Duration::seconds(60);
 
     let challenge = EnrolmentChallenge::new(
         "challenge-1".to_string(),

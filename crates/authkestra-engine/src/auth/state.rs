@@ -350,7 +350,7 @@ impl OAuth2State {
             crate::auth::error::AuthError::Token(format!("Failed to deserialize state: {e}"))
         })?;
 
-        if chrono::Utc::now().timestamp() > state.expires_at {
+        if time::OffsetDateTime::now_utc().unix_timestamp() > state.expires_at {
             return Err(crate::auth::error::AuthError::Token(
                 "State expired".to_string(),
             ));

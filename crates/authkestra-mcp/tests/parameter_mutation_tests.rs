@@ -5,14 +5,17 @@ use authkestra_mcp::{
     McpError, McpRouter, McpSecurityTier, ToolCallParams, ToolCallResult, ToolContext,
     ToolDefinition, APPROVAL_TOKEN_ARG_KEY,
 };
-use chrono::Utc;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 fn make_human_identity(user_id: &str) -> Identity {
     let mut attributes = HashMap::new();
-    attributes.insert("auth_time".to_string(), Utc::now().timestamp().to_string());
+    attributes.insert(
+        "auth_time".to_string(),
+        OffsetDateTime::now_utc().unix_timestamp().to_string(),
+    );
     attributes.insert("step_up_satisfied".to_string(), "true".to_string());
     attributes.insert("scope".to_string(), "payments:transfer".to_string());
 

@@ -22,7 +22,7 @@ pub fn create_actix_cookie<'a>(config: &SessionConfig, value: String) -> Cookie<
 
     if let Some(max_age) = config.max_age {
         builder = builder.max_age(actix_web::cookie::time::Duration::seconds(
-            max_age.num_seconds(),
+            max_age.whole_seconds(),
         ));
     }
     builder.finish()

@@ -164,7 +164,7 @@ pub fn verify_dpop_proof(
     expected_htm: &str,
     expected_htu: Option<&str>,
     expected_ath: Option<&str>,
-    max_age: chrono::Duration,
+    max_age: time::Duration,
 ) -> Result<VerifiedDpopProof, DpopError> {
     // Logged once here rather than at each of the eleven rejection points
     // inside. Every `DpopError` variant already names the check that failed
@@ -215,7 +215,7 @@ fn verify_dpop_proof_inner(
     expected_htm: &str,
     expected_htu: Option<&str>,
     expected_ath: Option<&str>,
-    max_age: chrono::Duration,
+    max_age: time::Duration,
 ) -> Result<VerifiedDpopProof, DpopError> {
     let mut parts = compact_jws.split('.');
     let header_b64 = parts
@@ -328,14 +328,14 @@ fn verify_dpop_proof_inner(
         }
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     // A small allowance for clock skew between client and server on the
     // "not yet valid" side; the "too old" side is exactly `max_age`.
     // Reject non-positive or out-of-range timestamps and use `checked_sub` so an
     // extreme negative `iat` cannot overflow `now - claims.iat` in release builds.
     const CLOCK_SKEW_ALLOWANCE_SECS: i64 = 5;
     if claims.iat <= 0
-        || chrono::DateTime::<chrono::Utc>::from_timestamp(claims.iat, 0).is_none()
+        || time::OffsetDateTime::from_unix_timestamp(claims.iat).is_err()
         || claims.iat > now.saturating_add(CLOCK_SKEW_ALLOWANCE_SECS)
     {
         return Err(DpopError::Stale);
@@ -343,7 +343,7 @@ fn verify_dpop_proof_inner(
     let Some(age) = now.checked_sub(claims.iat) else {
         return Err(DpopError::Stale);
     };
-    if age > max_age.num_seconds() {
+    if age > max_age.whole_seconds() {
         return Err(DpopError::Stale);
     }
 
@@ -455,7 +455,7 @@ mod tests {
                 signing_key: SigningKey::from_bytes(&[7u8; 32]),
                 htm: "POST".to_string(),
                 htu: "https://as.example.com/token".to_string(),
-                iat: chrono::Utc::now().timestamp(),
+                iat: time::OffsetDateTime::now_utc().unix_timestamp(),
                 jti: "proof-jti-1".to_string(),
                 ath: None,
                 typ_override: None,
@@ -510,7 +510,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("a genuine, fresh proof must be accepted");
 
@@ -526,7 +526,7 @@ mod tests {
             "post",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("htm must compare case-insensitively");
     }
@@ -539,7 +539,7 @@ mod tests {
             "GET",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a mismatched htm must be refused");
         assert!(matches!(err, DpopError::WrongHtm));
@@ -553,7 +553,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token?foo=bar#frag"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("htu must compare ignoring query/fragment");
     }
@@ -566,7 +566,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/other-path"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a mismatched htu must be refused");
         assert!(matches!(err, DpopError::WrongHtu));
@@ -580,14 +580,14 @@ mod tests {
     #[test]
     fn expected_htu_none_skips_the_check_entirely() {
         let proof = ProofBuilder::new().build();
-        verify_dpop_proof(&proof, "POST", None, None, chrono::Duration::seconds(60))
+        verify_dpop_proof(&proof, "POST", None, None, time::Duration::seconds(60))
             .expect("None must skip the htu check regardless of the proof's own htu");
     }
 
     #[test]
     fn rejects_a_stale_proof() {
         let mut builder = ProofBuilder::new();
-        builder.iat = chrono::Utc::now().timestamp() - 120;
+        builder.iat = time::OffsetDateTime::now_utc().unix_timestamp() - 120;
         let proof = builder.build();
 
         let err = verify_dpop_proof(
@@ -595,7 +595,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a proof older than max_age must be refused");
         assert!(matches!(err, DpopError::Stale));
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn rejects_a_proof_too_far_in_the_future() {
         let mut builder = ProofBuilder::new();
-        builder.iat = chrono::Utc::now().timestamp() + 3600;
+        builder.iat = time::OffsetDateTime::now_utc().unix_timestamp() + 3600;
         let proof = builder.build();
 
         let err = verify_dpop_proof(
@@ -612,7 +612,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a proof from the future must be refused");
         assert!(matches!(err, DpopError::Stale));
@@ -639,7 +639,7 @@ mod tests {
                 "POST",
                 Some("https://as.example.com/token"),
                 None,
-                chrono::Duration::seconds(60),
+                time::Duration::seconds(60),
             )
             .expect_err(&format!(
                 "case ({description}) must be rejected as malformed"
@@ -660,7 +660,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a header segment that isn't valid base64url must be rejected");
         assert!(matches!(err, DpopError::Malformed(_)));
@@ -675,7 +675,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a header that decodes but isn't valid JSON must be rejected");
         assert!(matches!(err, DpopError::Malformed(_)));
@@ -692,7 +692,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a non-dpop+jwt typ must be refused");
         assert!(matches!(err, DpopError::WrongTyp));
@@ -715,7 +715,7 @@ mod tests {
                 "POST",
                 Some("https://as.example.com/token"),
                 None,
-                chrono::Duration::seconds(60),
+                time::Duration::seconds(60),
             )
             .expect_err(&format!("alg {bad_alg:?} must be refused"));
             assert!(
@@ -736,7 +736,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             Some("correct-ath"),
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("a matching ath must be accepted");
 
@@ -745,7 +745,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             Some("wrong-ath"),
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a mismatched ath must be refused");
         assert!(matches!(err, DpopError::AthMismatch));
@@ -759,7 +759,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             Some("expected-ath"),
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a missing ath must be refused when the caller expects one");
         assert!(matches!(err, DpopError::AthMismatch));
@@ -786,7 +786,7 @@ mod tests {
         let payload = serde_json::json!({
             "htm": "POST",
             "htu": "https://as.example.com/token",
-            "iat": chrono::Utc::now().timestamp(),
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
             "jti": "j1",
         });
         let signing_input = format!("{}.{}", b64_json(&header), b64_json(&payload));
@@ -800,7 +800,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a low-order key must be refused");
         assert!(matches!(err, DpopError::WeakKey(_)));
@@ -822,7 +822,7 @@ mod tests {
         let payload = serde_json::json!({
             "htm": "POST",
             "htu": "https://as.example.com/token",
-            "iat": chrono::Utc::now().timestamp(),
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
             "jti": "j1",
         });
         let signing_input = format!("{}.{}", b64_json(&header), b64_json(&payload));
@@ -834,7 +834,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a jwk carrying a private component must be refused");
         assert!(matches!(err, DpopError::PrivateOrSymmetricJwk(_)));
@@ -849,7 +849,7 @@ mod tests {
         let payload = serde_json::json!({
             "htm": "POST",
             "htu": "https://as.example.com/token",
-            "iat": chrono::Utc::now().timestamp(),
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
             "jti": "j1",
         });
         let signing_input = format!("{}.{}", b64_json(&header), b64_json(&payload));
@@ -862,7 +862,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("a proof with no embedded jwk must be refused");
         assert!(matches!(err, DpopError::MissingOrInvalidJwk(_)));
@@ -895,7 +895,7 @@ mod tests {
         let claims = serde_json::json!({
             "htm": "POST",
             "htu": "https://as.example.com/token",
-            "iat": chrono::Utc::now().timestamp(),
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
             "jti": "es256-proof-1",
         });
 
@@ -908,7 +908,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("a genuine ES256 proof must be accepted");
         assert_eq!(verified.jti, "es256-proof-1");
@@ -929,7 +929,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect_err("an over-long jti must be refused");
         assert!(matches!(err, DpopError::JtiTooLong(len) if len == MAX_JTI_LEN + 1));
@@ -946,7 +946,7 @@ mod tests {
             "POST",
             Some("https://as.example.com/token"),
             None,
-            chrono::Duration::seconds(60),
+            time::Duration::seconds(60),
         )
         .expect("a jti at exactly the max length must be accepted");
     }
@@ -991,7 +991,7 @@ mod tests {
 
         let (result, logs) = crate::test_support::capture(|| {
             // Signed for POST, presented as GET.
-            verify_dpop_proof(&proof, "GET", None, None, chrono::Duration::seconds(60))
+            verify_dpop_proof(&proof, "GET", None, None, time::Duration::seconds(60))
         });
 
         assert!(matches!(result, Err(DpopError::WrongHtm)));
@@ -1023,7 +1023,7 @@ mod tests {
                 "POST",
                 Some("https://as.example.com/token"),
                 None,
-                chrono::Duration::seconds(60),
+                time::Duration::seconds(60),
             )
         });
 
@@ -1050,7 +1050,7 @@ mod tests {
                 "POST",
                 Some("https://as.example.com/token"),
                 None,
-                chrono::Duration::seconds(60),
+                time::Duration::seconds(60),
             )
             .expect_err("extreme/non-positive iat must be rejected as stale");
             assert!(

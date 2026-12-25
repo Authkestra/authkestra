@@ -1,7 +1,7 @@
 use crate::client_assertion::ClientAssertionStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use redis::aio::ConnectionManager;
+use time::OffsetDateTime;
 
 /// A Redis-backed store for client assertions to prevent replay attacks.
 #[derive(Clone)]
@@ -51,11 +51,11 @@ impl ClientAssertionStore for RedisClientAssertionStore {
     async fn record_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let diff = expires_at - now;
-        let ttl_ms = diff.num_milliseconds();
+        let ttl_ms = diff.whole_milliseconds();
         if ttl_ms <= 0 {
             tracing::debug!(jti = %jti, "Assertion is already expired; refusing without querying Redis");
             return Ok(false);
@@ -100,7 +100,7 @@ mod tests {
             .await
             .unwrap();
 
-        let exp = Utc::now() + chrono::Duration::seconds(60);
+        let exp = OffsetDateTime::now_utc() + time::Duration::seconds(60);
 
         // 1. First record_jti succeeds (returns true)
         let first = store.record_jti("unique-jti-1", exp).await.unwrap();
@@ -115,7 +115,7 @@ mod tests {
         assert!(another, "Different JTI must succeed");
 
         // 4. Expired timestamp returns false immediately
-        let past = Utc::now() - chrono::Duration::seconds(10);
+        let past = OffsetDateTime::now_utc() - time::Duration::seconds(10);
         let expired = store.record_jti("unique-jti-3", past).await.unwrap();
         assert!(
             !expired,
@@ -123,7 +123,7 @@ mod tests {
         );
 
         // 5. Fractional second TTL (1500ms) rounds upward to 2s, preventing premature expiry
-        let fractional_exp = Utc::now() + chrono::Duration::milliseconds(1500);
+        let fractional_exp = OffsetDateTime::now_utc() + time::Duration::milliseconds(1500);
         let recorded = store
             .record_jti("fractional-jti", fractional_exp)
             .await

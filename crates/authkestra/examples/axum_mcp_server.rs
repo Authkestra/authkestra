@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 refresh_token: None,
                 token_type: "Bearer".to_string(),
                 scopes: vec!["weather:read".to_string()],
-                expires_at: Some(chrono::Utc::now().timestamp() + 3600),
+                expires_at: Some(time::OffsetDateTime::now_utc().unix_timestamp() + 3600),
             },
             Duration::from_secs(3600),
         )

@@ -92,7 +92,7 @@ fn proof(jti: &str, nonce: Option<&str>) -> String {
     let mut claims = serde_json::json!({
         "htm": "POST",
         "htu": format!("{ISSUER}/token"),
-        "iat": chrono::Utc::now().timestamp(),
+        "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
         "jti": jti,
     });
     if let Some(nonce) = nonce {
@@ -163,7 +163,7 @@ async fn a_nonce_from_two_windows_ago_is_refused() {
         b"0123456789abcdef0123456789abcdef",
         std::time::Duration::from_secs(300),
     );
-    let stale_nonce = nonces.issue_at(chrono::Utc::now().timestamp() - 600);
+    let stale_nonce = nonces.issue_at(time::OffsetDateTime::now_utc().unix_timestamp() - 600);
     let app = service!(Some(nonces));
     let refused = test::call_service(
         &app,

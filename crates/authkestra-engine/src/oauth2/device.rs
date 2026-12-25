@@ -1,7 +1,7 @@
 use crate::auth::state::Identity;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 /// Represents the current status of a device authorization code.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,11 +27,13 @@ pub struct DeviceCodeSession {
     /// The requested scopes.
     pub scope: String,
     /// The time at which the device code expires.
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
     /// The current status of the authorization request.
     pub status: DeviceCodeStatus,
     /// The last time the client polled the token endpoint.
-    pub last_polled_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub last_polled_at: Option<OffsetDateTime>,
 }
 
 impl DeviceCodeSession {
@@ -48,7 +50,7 @@ impl DeviceCodeSession {
         user_code: String,
         client_id: String,
         scope: String,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
         status: DeviceCodeStatus,
     ) -> Self {
         Self {
@@ -63,7 +65,28 @@ impl DeviceCodeSession {
     }
 
     /// Checks if the device code session is expired.
-    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
         now >= self.expires_at
+    }
+}
+
+#[cfg(test)]
+mod timestamp_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_device_timestamp_round_trips_and_null_poll_is_accepted() {
+        let mut old = serde_json::json!({
+            "device_code": "device", "user_code": "user",
+            "client_id": "client", "scope": "openid",
+            "expires_at": "2025-01-02T03:04:05Z", "status": "Pending",
+            "last_polled_at": "2025-01-02T03:04:00Z"
+        });
+        let migrated: DeviceCodeSession = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(migrated).unwrap(), old);
+        old["last_polled_at"] = serde_json::Value::Null;
+        let migrated: DeviceCodeSession = serde_json::from_value(old.clone()).unwrap();
+        assert!(migrated.last_polled_at.is_none());
+        assert_eq!(serde_json::to_value(migrated).unwrap(), old);
     }
 }

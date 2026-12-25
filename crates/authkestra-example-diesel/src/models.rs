@@ -7,15 +7,16 @@ use authkestra_op::client::{ClientRegistration, GrantType, TokenEndpointAuthMeth
 use authkestra_op::code::AuthorizationCode;
 use authkestra_op::device::{DeviceCodeSession, DeviceCodeStatus};
 use authkestra_op::refresh::RefreshToken;
-use chrono::{DateTime, NaiveDateTime, Utc};
 use diesel::prelude::*;
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-fn to_naive(dt: DateTime<Utc>) -> NaiveDateTime {
-    dt.naive_utc()
+fn to_naive(dt: OffsetDateTime) -> PrimitiveDateTime {
+    let dt = dt.to_offset(UtcOffset::UTC);
+    PrimitiveDateTime::new(dt.date(), dt.time())
 }
 
-fn from_naive(dt: NaiveDateTime) -> DateTime<Utc> {
-    DateTime::from_naive_utc_and_offset(dt, Utc)
+fn from_naive(dt: PrimitiveDateTime) -> OffsetDateTime {
+    dt.assume_utc()
 }
 
 fn to_json(value: &impl serde::Serialize) -> Result<String, StoreError> {
@@ -92,7 +93,7 @@ pub struct CodeRow {
     pub code_challenge_method: Option<String>,
     pub nonce: Option<String>,
     pub identity: String,
-    pub expires_at: NaiveDateTime,
+    pub expires_at: PrimitiveDateTime,
     pub used: bool,
 }
 
@@ -138,7 +139,7 @@ pub struct RefreshTokenRow {
     pub client_id: String,
     pub identity: String,
     pub scope: String,
-    pub expires_at: NaiveDateTime,
+    pub expires_at: PrimitiveDateTime,
     pub jkt: Option<String>,
 }
 
@@ -173,7 +174,7 @@ pub struct DeviceCodeRow {
     pub user_code: String,
     pub client_id: String,
     pub scope: String,
-    pub expires_at: NaiveDateTime,
+    pub expires_at: PrimitiveDateTime,
     pub status: String,
     // Without `treat_none_as_null`, the derived `AsChangeset` skips `None`
     // fields entirely (leaves the column untouched) rather than setting
@@ -182,7 +183,7 @@ pub struct DeviceCodeRow {
     // No current caller does that, but the column is nullable precisely
     // so a future one (e.g. resetting a session's poll history) can.
     #[diesel(treat_none_as_null = true)]
-    pub last_polled_at: Option<NaiveDateTime>,
+    pub last_polled_at: Option<PrimitiveDateTime>,
 }
 
 impl DeviceCodeRow {

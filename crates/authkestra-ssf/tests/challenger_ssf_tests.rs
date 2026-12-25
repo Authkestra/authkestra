@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use authkestra_engine::auth::state::Identity;
 use authkestra_engine::auth::{Session, SessionStore};
-use authkestra_engine::chrono::{Duration, Utc};
 use authkestra_engine::store::memory::MemoryStore;
+use authkestra_engine::time::{Duration, OffsetDateTime};
 use authkestra_ssf::{
     CaepEvent, ChangeType, CredentialChange, CredentialType, PushReceiver, SecurityEventToken,
     SessionRevocationHandler, SessionRevoked, SetHandler, SetVerifier, SubjectIdentifier,
@@ -29,7 +29,7 @@ fn make_test_session(id: &str) -> Session {
             username: Some(id.to_string()),
             attributes: Default::default(),
         },
-        Utc::now() + Duration::hours(1),
+        OffsetDateTime::now_utc() + Duration::hours(1),
     )
 }
 
@@ -43,8 +43,12 @@ async fn test_challenger_session_revoked_and_credential_change_deletions() {
     store.save_session(&s1).await.unwrap();
     assert!(store.load_session("sess-revoke-1").await.unwrap().is_some());
 
-    let mut set1 =
-        SecurityEventToken::new(ISSUER, "jti-1", Utc::now().timestamp(), BTreeMap::new());
+    let mut set1 = SecurityEventToken::new(
+        ISSUER,
+        "jti-1",
+        OffsetDateTime::now_utc().unix_timestamp(),
+        BTreeMap::new(),
+    );
     set1.sub_id = Some(SubjectIdentifier::Opaque {
         id: "sess-revoke-1".to_string(),
     });
@@ -67,8 +71,12 @@ async fn test_challenger_session_revoked_and_credential_change_deletions() {
         .unwrap()
         .is_some());
 
-    let mut set2 =
-        SecurityEventToken::new(ISSUER, "jti-2", Utc::now().timestamp(), BTreeMap::new());
+    let mut set2 = SecurityEventToken::new(
+        ISSUER,
+        "jti-2",
+        OffsetDateTime::now_utc().unix_timestamp(),
+        BTreeMap::new(),
+    );
     set2.sub = Some("sess-cred-revoke".to_string());
     let ev2 = CaepEvent::CredentialChange(CredentialChange::new(
         CredentialType::Password,
@@ -97,8 +105,12 @@ async fn test_challenger_session_revoked_and_credential_change_deletions() {
         .unwrap()
         .is_some());
 
-    let mut set3 =
-        SecurityEventToken::new(ISSUER, "jti-3", Utc::now().timestamp(), BTreeMap::new());
+    let mut set3 = SecurityEventToken::new(
+        ISSUER,
+        "jti-3",
+        OffsetDateTime::now_utc().unix_timestamp(),
+        BTreeMap::new(),
+    );
     set3.sub_id = Some(SubjectIdentifier::IssSub {
         iss: ISSUER.to_string(),
         sub: "user-for-sess-cred-delete".to_string(),
@@ -153,8 +165,12 @@ async fn test_challenger_session_revoked_and_credential_change_deletions() {
     // 4. CredentialChange with ChangeType::Create does NOT delete session
     let s4 = make_test_session("sess-cred-create");
     store.save_session(&s4).await.unwrap();
-    let mut set4 =
-        SecurityEventToken::new(ISSUER, "jti-4", Utc::now().timestamp(), BTreeMap::new());
+    let mut set4 = SecurityEventToken::new(
+        ISSUER,
+        "jti-4",
+        OffsetDateTime::now_utc().unix_timestamp(),
+        BTreeMap::new(),
+    );
     set4.sub = Some("sess-cred-create".to_string());
     let ev4 = CaepEvent::CredentialChange(CredentialChange::new(
         CredentialType::Fido2Platform,
@@ -176,8 +192,12 @@ async fn test_challenger_session_revoked_and_credential_change_deletions() {
     // 5. CredentialChange with ChangeType::Update does NOT delete session
     let s5 = make_test_session("sess-cred-update");
     store.save_session(&s5).await.unwrap();
-    let mut set5 =
-        SecurityEventToken::new(ISSUER, "jti-5", Utc::now().timestamp(), BTreeMap::new());
+    let mut set5 = SecurityEventToken::new(
+        ISSUER,
+        "jti-5",
+        OffsetDateTime::now_utc().unix_timestamp(),
+        BTreeMap::new(),
+    );
     set5.sub = Some("sess-cred-update".to_string());
     let ev5 = CaepEvent::CredentialChange(CredentialChange::new(
         CredentialType::Password,
@@ -219,7 +239,7 @@ async fn test_challenger_push_receiver_end_to_end_verification_and_rejections() 
     let receiver = PushReceiver::new(Arc::new(verifier)).with_handler(handler);
 
     // A. Valid signed SET delivery -> 202 Accepted and session deleted
-    let now = Utc::now().timestamp();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
     let header = Header {
         typ: Some("secevent+jwt".to_string()),
         ..Header::new(Algorithm::HS256)

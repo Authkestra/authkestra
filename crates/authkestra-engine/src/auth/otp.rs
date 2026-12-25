@@ -272,7 +272,7 @@ where
         let code = generate_code();
         let key = challenge_key(subject);
         let challenge_id = uuid::Uuid::new_v4().to_string();
-        let expires_at = chrono::Utc::now().timestamp() + ttl.as_secs() as i64;
+        let expires_at = time::OffsetDateTime::now_utc().unix_timestamp() + ttl.as_secs() as i64;
 
         let challenge = OtpChallenge {
             challenge_id,
@@ -487,8 +487,9 @@ where
                 actual_id = %consumed.challenge_id,
                 "otp rejected: challenge was replaced by concurrent mint; restoring new challenge"
             );
-            let remaining_secs =
-                (consumed.expires_at - chrono::Utc::now().timestamp()).max(1) as u64;
+            let remaining_secs = (consumed.expires_at
+                - time::OffsetDateTime::now_utc().unix_timestamp())
+            .max(1) as u64;
             if let Err(e) = self
                 .store
                 .insert_if_absent(&key, consumed, Duration::from_secs(remaining_secs))

@@ -73,11 +73,11 @@ pub fn render_cargo_toml(
 
     if let Some(driver) = cfg.store.sqlx_driver() {
         out.push_str(&format!(
-            "sqlx = {{ version = \"0.8\", features = [\"runtime-tokio\", \"{driver}\", \"chrono\", \"json\"] }}\n"
+            "sqlx = {{ version = \"0.8\", features = [\"runtime-tokio\", \"{driver}\", \"time\", \"json\"] }}\n"
         ));
         if needs_sql_session_store(cfg) {
             out.push_str("async-trait = \"0.1\"\n");
-            out.push_str("chrono = { version = \"0.4\", features = [\"serde\"] }\n");
+            out.push_str("time = \"0.3\"\n");
         }
     } else if cfg.store == StoreBackend::Redis && cfg.has_sql_credential_method() {
         out.push_str("async-trait = \"0.1\"\n");

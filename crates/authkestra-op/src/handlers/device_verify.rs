@@ -127,8 +127,8 @@ mod tests {
 
     use super::*;
     use crate::device::DeviceCodeSession;
-    use chrono::{Duration, Utc};
     use std::collections::HashMap;
+    use time::{Duration, OffsetDateTime};
 
     #[tokio::test]
     async fn test_handle_device_verify_approve() {
@@ -140,7 +140,7 @@ mod tests {
             "USER123".to_string(),
             "client1".to_string(),
             "openid".to_string(),
-            Utc::now() + Duration::seconds(600),
+            OffsetDateTime::now_utc() + Duration::seconds(600),
             DeviceCodeStatus::Pending,
         );
         devices.store_device_code(session).await.unwrap();
@@ -190,7 +190,7 @@ mod tests {
             "USER456".to_string(),
             "client1".to_string(),
             "openid".to_string(),
-            Utc::now() + Duration::seconds(600),
+            OffsetDateTime::now_utc() + Duration::seconds(600),
             DeviceCodeStatus::Denied,
         );
 
@@ -261,7 +261,7 @@ mod tests {
             "DENY123".to_string(),
             "client1".to_string(),
             "openid".to_string(),
-            Utc::now() + Duration::seconds(600),
+            OffsetDateTime::now_utc() + Duration::seconds(600),
             DeviceCodeStatus::Pending,
         );
         devices.store_device_code(session).await.unwrap();

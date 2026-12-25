@@ -7,10 +7,10 @@ use authkestra_mcp::{
     ToolContext, ToolDefinition, JSONRPC_VERSION, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST,
     RPC_METHOD_NOT_FOUND,
 };
-use chrono::Utc;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 fn make_identity_with_attrs(attrs: Vec<(&str, &str)>) -> Identity {
     let mut map = HashMap::new();
@@ -220,7 +220,7 @@ async fn test_reproof_verification_in_approval_ceremony() {
     assert!(matches!(err1, McpError::Reproof(_)));
 
     // Case 2: Human has stale auth_time (older than 60 seconds) -> fails Reproof
-    let stale_time = (Utc::now().timestamp() - 120).to_string();
+    let stale_time = (OffsetDateTime::now_utc().unix_timestamp() - 120).to_string();
     let human_stale = make_identity_with_attrs(vec![
         ("auth_time", &stale_time),
         ("step_up_satisfied", "true"),
@@ -232,7 +232,7 @@ async fn test_reproof_verification_in_approval_ceremony() {
     assert!(matches!(err2, McpError::Reproof(_)));
 
     // Case 3: Human has fresh auth_time but step_up_satisfied is false/missing -> fails Reproof
-    let fresh_time = Utc::now().timestamp().to_string();
+    let fresh_time = OffsetDateTime::now_utc().unix_timestamp().to_string();
     let human_no_step_up = make_identity_with_attrs(vec![("auth_time", &fresh_time)]);
     let err3 = router
         .approve_challenge(&approval_id, &human_no_step_up)

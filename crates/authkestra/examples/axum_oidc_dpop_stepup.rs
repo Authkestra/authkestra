@@ -515,7 +515,7 @@ fn build_dpop_proof(
     let mut claims = serde_json::json!({
         "htm": htm,
         "htu": htu,
-        "iat": chrono::Utc::now().timestamp(),
+        "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
         "jti": jti,
     });
     if let Some(n) = nonce {

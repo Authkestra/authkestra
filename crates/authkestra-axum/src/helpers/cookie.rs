@@ -23,7 +23,7 @@ pub fn create_axum_cookie<'a>(config: &SessionConfig, value: String) -> Cookie<'
     cookie.set_same_site(to_axum_same_site(config.same_site));
     if let Some(max_age) = config.max_age {
         cookie.set_max_age(Some(tower_cookies::cookie::time::Duration::seconds(
-            max_age.num_seconds(),
+            max_age.whole_seconds(),
         )));
     }
     cookie

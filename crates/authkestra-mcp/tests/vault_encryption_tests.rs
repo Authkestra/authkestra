@@ -5,10 +5,10 @@ use authkestra_engine::store::KvStore;
 use authkestra_mcp::{
     BrokerError, DownstreamToken, DownstreamTokenBroker, EncryptedKvTokenVault, ToolContext,
 };
-use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 fn make_identity(provider: &str, user_id: &str) -> Identity {
     Identity {
@@ -35,7 +35,7 @@ async fn test_at_rest_encryption_and_plaintext_absence() {
         refresh_token: Some("ghr_REFRESH_TOKEN_XYZ987".to_string()),
         token_type: "Bearer".to_string(),
         scopes: vec!["repo".to_string(), "read:org".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     // 1. Store token in vault
@@ -86,7 +86,7 @@ async fn test_cross_identity_vault_isolation() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["admin".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault
@@ -243,7 +243,7 @@ async fn test_ciphertext_tampering_rejected_by_aead() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault
@@ -285,7 +285,7 @@ async fn test_insufficient_downstream_scope_rejected() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read:users".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault
@@ -313,7 +313,7 @@ async fn test_expired_downstream_token_rejected() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read".to_string()],
-        expires_at: Some(Utc::now().timestamp() - 10), // Expired 10 seconds ago
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() - 10), // Expired 10 seconds ago
     };
 
     vault
@@ -340,7 +340,7 @@ async fn test_token_revocation() {
         refresh_token: None,
         token_type: "Bearer".to_string(),
         scopes: vec!["read".to_string()],
-        expires_at: Some(Utc::now().timestamp() + 3600),
+        expires_at: Some(OffsetDateTime::now_utc().unix_timestamp() + 3600),
     };
 
     vault
@@ -354,4 +354,43 @@ async fn test_token_revocation() {
     // Now resolve returns None
     let res = vault.resolve_token(&alice, "api", &["read"]).await.unwrap();
     assert_eq!(res, None);
+}
+
+// Existing encrypted records contain integer Unix seconds, independent of the
+// clock library used by the vault. Exercise that original JSON layout directly.
+#[tokio::test]
+async fn legacy_integer_expiration_records_remain_compatible() {
+    let store: Arc<dyn KvStore<Vec<u8>>> = Arc::new(MemoryStore::new());
+    let vault = EncryptedKvTokenVault::new(Arc::clone(&store), VAULT_KEY);
+    let owner = make_identity("corp", "alice");
+    for (expires_at, expected_valid) in [(1_i64, false), (4_102_444_800_i64, true)] {
+        let record = serde_json::json!({
+            "provider_id": "corp",
+            "external_id": "alice",
+            "service": "api",
+            "token": {
+                "access_token": "fixture-token",
+                "refresh_token": null,
+                "token_type": "Bearer",
+                "scopes": ["read"],
+                "expires_at": expires_at
+            }
+        });
+        let ciphertext =
+            encrypt_aes_256_gcm(&serde_json::to_vec(&record).unwrap(), &VAULT_KEY).unwrap();
+        store
+            .set(
+                &EncryptedKvTokenVault::storage_key(&owner, "api"),
+                ciphertext,
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap();
+        let result = vault.resolve_token(&owner, "api", &["read"]).await;
+        if expected_valid {
+            assert_eq!(result.unwrap().as_deref(), Some("fixture-token"));
+        } else {
+            assert!(matches!(result, Err(BrokerError::TokenExpired(_))));
+        }
+    }
 }

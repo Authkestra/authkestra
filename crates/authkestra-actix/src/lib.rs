@@ -174,7 +174,7 @@ impl FromRequest for AuthSession {
                     actix_web::error::ErrorUnauthorized("Invalid session")
                 })?;
 
-            if session.expires_at <= chrono::Utc::now() {
+            if session.expires_at <= time::OffsetDateTime::now_utc() {
                 tracing::warn!("session expired in actix AuthSession extractor; deleting");
                 let _ = store.get_ref().delete_session(&session_id).await;
                 return Err(actix_web::error::ErrorUnauthorized("Session expired"));

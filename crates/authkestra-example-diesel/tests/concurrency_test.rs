@@ -12,10 +12,10 @@ use authkestra_engine::auth::state::Identity;
 use authkestra_example_diesel::DieselOpStore;
 use authkestra_op::client::ClientStore;
 use authkestra_op::code::{AuthorizationCode, AuthorizationCodeStore};
-use chrono::{Duration, Utc};
 use diesel::prelude::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use time::{Duration, OffsetDateTime};
 
 fn temp_db_path() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -71,7 +71,7 @@ async fn consume_code_is_atomic_under_concurrent_redemption() {
             username: None,
             attributes: HashMap::new(),
         },
-        Utc::now() + Duration::minutes(10),
+        OffsetDateTime::now_utc() + Duration::minutes(10),
         false,
     );
     seed_store.store_code(code).await.unwrap();

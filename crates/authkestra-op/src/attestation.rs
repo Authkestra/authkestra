@@ -15,12 +15,12 @@ use crate::error::OpError;
 use async_trait::async_trait;
 use authkestra_engine::store::{AtomicConsume, KvStore};
 use base64::Engine;
-use chrono::{DateTime, Utc};
 use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, ThumbprintHash};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// Distinguishes a real end-user device from a backend service asserting it
 /// has verified one (spec §5.6.1). Carried through the enrolment ceremony
@@ -196,7 +196,8 @@ pub struct EnrolmentChallenge {
     /// The `att` claim this attestation will carry once minted.
     pub attributes: Value,
     /// When this challenge expires.
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
 }
 
 impl EnrolmentChallenge {
@@ -213,7 +214,7 @@ impl EnrolmentChallenge {
         principal_type: PrincipalType,
         public_jwk: Value,
         attributes: Value,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Self {
         Self {
             challenge,
@@ -227,7 +228,7 @@ impl EnrolmentChallenge {
     }
 
     /// Returns true if this challenge is expired as of `now`.
-    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
         now >= self.expires_at
     }
 }
@@ -268,10 +269,7 @@ where
             principal_type = ?challenge.principal_type,
             "storing enrolment challenge"
         );
-        let ttl = challenge
-            .expires_at
-            .signed_duration_since(Utc::now())
-            .to_std()
+        let ttl = std::time::Duration::try_from(challenge.expires_at - OffsetDateTime::now_utc())
             .unwrap_or(Duration::from_secs(0));
 
         let key = challenge.challenge.clone();

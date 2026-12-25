@@ -14,7 +14,7 @@ pub struct Model {
     pub code_challenge_method: Option<String>,
     pub nonce: Option<String>,
     pub identity: Json,
-    pub expires_at: DateTimeUtc,
+    pub expires_at: TimeDateTimeWithTimeZone,
     pub used: bool,
 }
 

@@ -7,17 +7,17 @@ use authkestra_ssf::{
     session::SessionRevocationHandler, PushReceiver, SetVerifier, EVENT_TYPE_SESSION_REVOKED,
     SET_MEDIA_TYPE,
 };
-use chrono::{Duration, Utc};
 use jsonwebtoken::{encode, Algorithm, DecodingKey, EncodingKey, Header};
 use serde_json::json;
 use std::sync::Arc;
+use time::{Duration, OffsetDateTime};
 
 const ISSUER: &str = "https://idp.example.com/";
 const AUDIENCE: &str = "https://sp.example.com/caep";
 const SECRET: &[u8] = b"a-test-secret-key-for-testing-ssf-routes-256";
 
 fn mint_test_set(session_id: &str) -> String {
-    let now = Utc::now().timestamp();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
     let header = Header {
         typ: Some("secevent+jwt".to_string()),
         ..Header::new(Algorithm::HS256)
@@ -63,7 +63,7 @@ async fn test_actix_ssf_receiver_routes_and_revocation() {
             username: None,
             attributes: Default::default(),
         },
-        Utc::now() + Duration::hours(1),
+        OffsetDateTime::now_utc() + Duration::hours(1),
     );
     session_store.save_session(&session).await.unwrap();
     assert!(session_store
@@ -106,7 +106,7 @@ async fn test_actix_ssf_receiver_routes_and_revocation() {
             username: None,
             attributes: Default::default(),
         },
-        Utc::now() + Duration::hours(1),
+        OffsetDateTime::now_utc() + Duration::hours(1),
     );
     session_store.save_session(&session2).await.unwrap();
 

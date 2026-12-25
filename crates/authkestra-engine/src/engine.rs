@@ -400,7 +400,7 @@ impl<S, T> Engine<S, T> {
             // themselves. See `IDENTITY_ATTR_AUTH_TIME`.
             identity.attributes.insert(
                 crate::auth::state::IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
 
             tracing::info!(
@@ -486,7 +486,7 @@ impl<S, T> Engine<S, T> {
             );
             identity.attributes.insert(
                 crate::auth::state::IDENTITY_ATTR_AUTH_TIME.to_string(),
-                chrono::Utc::now().timestamp().to_string(),
+                time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
             );
             if method.is_mfa_equivalent() {
                 // No step-up ran, but the sole primary method already
@@ -501,10 +501,10 @@ impl<S, T> Engine<S, T> {
             Ok(AuthResult::Success(identity))
         } else {
             // Issue MFA Token
-            let exp = chrono::Utc::now() + chrono::Duration::minutes(15);
+            let exp = time::OffsetDateTime::now_utc() + time::Duration::minutes(15);
             let claims = crate::auth::state::MfaTokenClaims::new(
                 identity.external_id.clone(),
-                exp.timestamp() as usize,
+                exp.unix_timestamp() as usize,
                 method_name,
             )
             .with_allowed_methods(enrolled_methods.clone());
@@ -577,11 +577,11 @@ impl<T> Engine<Configured<Arc<dyn SessionStore>>, T> {
         let session_duration = self
             .session_config
             .max_age
-            .unwrap_or(chrono::Duration::hours(24));
+            .unwrap_or(time::Duration::hours(24));
         let session = Session {
             id: uuid::Uuid::new_v4().to_string(),
             identity,
-            expires_at: chrono::Utc::now() + session_duration,
+            expires_at: time::OffsetDateTime::now_utc() + session_duration,
         };
 
         tracing::debug!("creating new session");
