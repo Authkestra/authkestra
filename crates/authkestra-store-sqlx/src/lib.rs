@@ -323,8 +323,8 @@ async fn ensure_mysql_column(
 // SQLite stores SQLx UTC timestamps as RFC 3339 text. Chrono may emit
 // +00:00 and 0/3/6/9 fractional digits, while time emits Z and variable
 // precision. Build an order-preserving key with exactly nine fractional
-// digits, without floating-point or SQLite date functions (millisecond
-// precision). Call only with fixed SQL column names or placeholders.
+// digits (nanosecond precision), without floating-point or SQLite date
+// functions. Call only with fixed SQL column names or placeholders.
 fn sqlite_utc_timestamp_key(value: &str) -> String {
     format!(
         "(substr({value}, 1, 19) || substr(
@@ -478,7 +478,9 @@ macro_rules! impl_opstore_sql {
                 .bind(code.code_challenge_method)
                 .bind(code.nonce)
                 .bind(identity_json)
-                .bind(code.expires_at)
+                // SQLite stores the bound value's own offset as text, so write UTC
+                // explicitly; Postgres and MySQL convert to UTC themselves.
+                .bind(code.expires_at.to_offset(time::UtcOffset::UTC))
                 .bind(code.used)
                 .execute(&mut *conn)
                 .await
@@ -524,6 +526,16 @@ macro_rules! impl_opstore_sql {
                 conn: &mut Conn,
                 token: &str,
             ) -> Result<Option<RefreshToken>, authkestra_engine::store::StoreError> {
+                get_token_at(conn, token, time::OffsetDateTime::now_utc()).await
+            }
+
+            /// `get_token` against an explicit clock, so tests can pin the
+            /// expiry boundary instead of racing the wall clock.
+            pub(crate) async fn get_token_at(
+                conn: &mut Conn,
+                token: &str,
+                now: time::OffsetDateTime,
+            ) -> Result<Option<RefreshToken>, authkestra_engine::store::StoreError> {
             // Normalize suffix and fractional precision for SQLite UTC text.
             let p2 = $placeholder_fmt(2);
             let expiry_predicate = if $feature == "sqlite" {
@@ -541,7 +553,7 @@ macro_rules! impl_opstore_sql {
 
             let row = sqlx::query(&query)
                 .bind(token)
-                .bind(time::OffsetDateTime::now_utc())
+                .bind(now.to_offset(time::UtcOffset::UTC))
                 .fetch_optional(&mut *conn)
                 .await
                 .map_err(|e| {
@@ -615,9 +627,9 @@ macro_rules! impl_opstore_sql {
                 .bind(session.user_code)
                 .bind(session.client_id)
                 .bind(session.scope)
-                .bind(session.expires_at)
+                .bind(session.expires_at.to_offset(time::UtcOffset::UTC))
                 .bind(status_json)
-                .bind(session.last_polled_at)
+                .bind(session.last_polled_at.map(|t| t.to_offset(time::UtcOffset::UTC)))
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| {
@@ -737,7 +749,7 @@ macro_rules! impl_opstore_sql {
 
             let res = sqlx::query(&query)
                 .bind(status_json)
-                .bind(session.last_polled_at)
+                .bind(session.last_polled_at.map(|t| t.to_offset(time::UtcOffset::UTC)))
                 .bind(session.device_code)
                 .bind(pending_json)
                 .execute(&mut *conn)
@@ -1220,7 +1232,9 @@ impl_opstore_sql! {
     sqlx::Sqlite,
     "sqlite",
     sqlite_queries,
-    |_| "?".to_string(),
+    // Numbered, not bare `?`: `sqlite_utc_timestamp_key` repeats its operand,
+    // and each bare `?` would become a separate, unbound parameter.
+    |i| format!("?{i}"),
     "authkestra_",
     /// Run necessary database migrations to set up schema and tables.
     ///
@@ -2714,6 +2728,214 @@ mod sqlite_tests {
                     .await
                     .unwrap(),
                 !fresh,
+            );
+        }
+    }
+
+    async fn insert_test_client(store: &SqlxOpStore<sqlx::Sqlite>, client_id: &str) {
+        sqlx::query(
+            "INSERT INTO authkestra_oauth_clients
+             (client_id, client_secret_hash, require_pkce, redirect_uris, grant_types, scopes, allowed_audiences)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(client_id)
+        .bind("hash")
+        .bind(true)
+        .bind(sqlx::types::Json(vec!["http://localhost/cb"]))
+        .bind(sqlx::types::Json(vec!["authorization_code"]))
+        .bind(sqlx::types::Json(vec!["openid"]))
+        .bind(sqlx::types::Json(vec!["aud"]))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    }
+
+    /// Waits until the wall clock is comfortably inside a second, so that a
+    /// timestamp a few milliseconds in the past shares the current second.
+    async fn now_inside_a_second() -> OffsetDateTime {
+        loop {
+            let now = OffsetDateTime::now_utc();
+            if (100..=700).contains(&now.millisecond()) {
+                return now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Regression for `get_token` stripping the fractional seconds of `now`:
+    /// SQLite's unnamed `?` placeholder was interpolated three times into the
+    /// timestamp key while only one value was bound, so the unbound copies
+    /// were NULL and `now` collapsed to the start of its second. A token
+    /// that expired milliseconds ago within the current second was returned.
+    #[tokio::test]
+    async fn test_sqlite_get_token_honours_subsecond_expiry_through_the_store() {
+        use time::format_description::well_known::Rfc3339;
+
+        let mut store = setup_db().await;
+        insert_test_client(&store, "subsecond-client").await;
+        let now = now_inside_a_second().await;
+        let expired = now - Duration::milliseconds(50);
+        let valid = now + Duration::seconds(30);
+
+        for (key, expiry, fresh) in [("sub-expired", expired, false), ("sub-valid", valid, true)] {
+            let token = RefreshToken::new(
+                key.into(),
+                "subsecond-client".into(),
+                test_identity(),
+                "openid".into(),
+                expiry,
+                None,
+            );
+            store.store_token(token).await.unwrap();
+            assert_eq!(
+                store.get_token(key).await.unwrap().is_some(),
+                fresh,
+                "{key} written by the time-based encoder"
+            );
+        }
+
+        // Rows written by the previous chrono encoder end in `+00:00`.
+        let identity = serde_json::to_string(&test_identity()).unwrap();
+        for (key, expiry, fresh) in [
+            ("legacy-expired", expired, false),
+            ("legacy-valid", valid, true),
+        ] {
+            let legacy = expiry.format(&Rfc3339).unwrap().replace('Z', "+00:00");
+            sqlx::query(
+                "INSERT INTO authkestra_oauth_refresh_tokens
+                 (token, client_id, identity, scope, expires_at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(key)
+            .bind("subsecond-client")
+            .bind(&identity)
+            .bind("openid")
+            .bind(legacy)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                store.get_token(key).await.unwrap().is_some(),
+                fresh,
+                "{key} written by the legacy encoder"
+            );
+        }
+    }
+
+    /// The strict `expires_at > now` boundary through the real `get_token`
+    /// query with a pinned clock: equality is expired, one nanosecond later
+    /// is still valid, for both the time encoder (`Z`) and legacy chrono
+    /// rows (`+00:00`, 0/3/6/9 fractional digits).
+    #[tokio::test]
+    async fn test_sqlite_get_token_expiry_boundary_with_pinned_clock() {
+        use time::format_description::well_known::Rfc3339;
+
+        let store = setup_db().await;
+        insert_test_client(&store, "boundary-client").await;
+        let identity = serde_json::to_string(&test_identity()).unwrap();
+        let now = OffsetDateTime::parse("2026-12-25T10:00:00.2Z", &Rfc3339).unwrap();
+
+        // (stored text, expected to be returned at `now`)
+        let cases: [(&str, bool); 10] = [
+            ("2026-12-25T10:00:00.2Z", false),
+            ("2026-12-25T10:00:00.200000000Z", false),
+            ("2026-12-25T10:00:00.200+00:00", false),
+            ("2026-12-25T10:00:00.200000+00:00", false),
+            ("2026-12-25T10:00:00.200000000+00:00", false),
+            ("2026-12-25T10:00:00.200000001Z", true),
+            ("2026-12-25T10:00:00.200000001+00:00", true),
+            ("2026-12-25T10:00:00.199999999Z", false),
+            ("2026-12-25T10:00:00+00:00", false),
+            ("2026-12-25T10:00:01+00:00", true),
+        ];
+        let mut conn = store.pool.acquire().await.unwrap();
+        for (index, (stored, returned)) in cases.into_iter().enumerate() {
+            let key = format!("boundary-{index}");
+            sqlx::query(
+                "INSERT INTO authkestra_oauth_refresh_tokens
+                 (token, client_id, identity, scope, expires_at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&key)
+            .bind("boundary-client")
+            .bind(&identity)
+            .bind("openid")
+            .bind(stored)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+            let found = sqlite_queries::get_token_at(&mut conn, &key, now)
+                .await
+                .unwrap();
+            assert_eq!(found.is_some(), returned, "expires_at {stored} at {now}");
+        }
+
+        // A non-UTC `now` is the same instant and must not change the result.
+        let offset_now = now.to_offset(time::UtcOffset::from_hms(-5, 0, 0).unwrap());
+        let found = sqlite_queries::get_token_at(&mut conn, "boundary-0", offset_now)
+            .await
+            .unwrap();
+        assert!(found.is_none(), "equality is expired for an offset clock");
+    }
+
+    /// SQLite keeps whatever offset the bound `OffsetDateTime` carries, so
+    /// every timestamp write must normalize to UTC to keep text columns
+    /// uniform and comparable.
+    #[tokio::test]
+    async fn test_sqlite_timestamp_writes_are_normalized_to_utc() {
+        use authkestra_op::device::DeviceCodeStatus;
+        use sqlx::Row;
+
+        let mut store = setup_db().await;
+        insert_test_client(&store, "utc-client").await;
+        let offset = time::UtcOffset::from_hms(-5, 0, 0).unwrap();
+        let expiry = (OffsetDateTime::now_utc() + Duration::minutes(5)).to_offset(offset);
+        let polled_at = OffsetDateTime::now_utc().to_offset(offset);
+
+        let code = AuthorizationCode::new(
+            "utc-code".into(),
+            "utc-client".into(),
+            "http://localhost/cb".into(),
+            "openid".into(),
+            test_identity(),
+            expiry,
+            false,
+        );
+        store.store_code(code).await.unwrap();
+
+        let mut session = DeviceCodeSession::new(
+            "utc-device".into(),
+            "UTCUSR".into(),
+            "utc-client".into(),
+            "openid".into(),
+            expiry,
+            DeviceCodeStatus::Pending,
+        );
+        session.last_polled_at = Some(polled_at);
+        store.store_device_code(session.clone()).await.unwrap();
+        store.update_device_code(session).await.unwrap();
+
+        let code_expiry: String =
+            sqlx::query("SELECT expires_at FROM authkestra_oauth_codes WHERE code = ?")
+                .bind("utc-code")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap()
+                .get(0);
+        let device = sqlx::query(
+            "SELECT expires_at, last_polled_at FROM authkestra_oauth_device_codes WHERE device_code = ?",
+        )
+        .bind("utc-device")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+        let texts = [
+            code_expiry,
+            device.get::<String, _>("expires_at"),
+            device.get::<String, _>("last_polled_at"),
+        ];
+        for text in texts {
+            assert!(
+                text.ends_with('Z') && !text.contains("-05:00"),
+                "timestamp must be stored as UTC, got {text}"
             );
         }
     }
