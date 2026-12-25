@@ -232,7 +232,7 @@ fn build_app(logged_in: bool) -> Router {
                     username: None,
                     attributes: HashMap::new(),
                 },
-                chrono::Utc::now() + chrono::Duration::hours(1),
+                time::OffsetDateTime::now_utc() + time::Duration::hours(1),
             ),
         );
     }
@@ -250,7 +250,7 @@ fn build_app(logged_in: bool) -> Router {
             USER_CODE.to_string(),
             CLIENT_ID.to_string(),
             "openid".to_string(),
-            chrono::Utc::now() + chrono::Duration::minutes(10),
+            time::OffsetDateTime::now_utc() + time::Duration::minutes(10),
             DeviceCodeStatus::Pending,
         ),
     );
@@ -633,7 +633,7 @@ async fn device_verify_accepts_valid_csrf_token() {
                 username: Some("user".to_string()),
                 attributes: HashMap::new(),
             },
-            chrono::Utc::now() + chrono::Duration::hours(1),
+            time::OffsetDateTime::now_utc() + time::Duration::hours(1),
         ),
     );
 
@@ -650,7 +650,7 @@ async fn device_verify_accepts_valid_csrf_token() {
             USER_CODE.to_string(),
             CLIENT_ID.to_string(),
             "openid".to_string(),
-            chrono::Utc::now() + chrono::Duration::minutes(10),
+            time::OffsetDateTime::now_utc() + time::Duration::minutes(10),
             DeviceCodeStatus::Pending,
         ),
     );

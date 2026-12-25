@@ -300,8 +300,14 @@ impl ProjectConfig {
             "cargo add authkestra --features {}",
             self.cargo_features().join(",")
         );
-        if self.has_cap(Capability::Op) {
-            if let Some(driver) = self.store.sqlx_driver() {
+        if let Some(driver) = self.store.sqlx_driver() {
+            cmd.push_str(&format!(
+                "\ncargo add sqlx@0.8 --features runtime-tokio,{driver},time,json"
+            ));
+            if self.effective_has_sessions() {
+                cmd.push_str("\ncargo add async-trait@0.1\ncargo add time@0.3");
+            }
+            if self.has_cap(Capability::Op) {
                 cmd.push_str(&format!(
                     "\ncargo add authkestra-store-sqlx --features {driver}"
                 ));

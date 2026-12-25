@@ -391,7 +391,7 @@ impl DeviceKey {
         path: &str,
         body: Option<&[u8]>,
     ) -> AppResult<String> {
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = serde_json::json!({
             "alg": "ES256",
             "typ": "authkestra-devsig+jws",
@@ -447,7 +447,7 @@ fn mint_expired_attestation(
     jkt: &str,
     role: &str,
 ) -> AppResult<String> {
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let header = serde_json::json!({
         "alg": "RS256",
         "kid": kid,

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/Authkestra/authkestra/compare/authkestra-actix-v0.16.3...authkestra-actix-v0.17.0) - 2026-12-23
+
+### Added
+
+- *(cli)* make generated scaffold modular, pool-shared, and production-ready ([#470](https://github.com/Authkestra/authkestra/pull/470))
+
 ## [0.16.0](https://github.com/Authkestra/authkestra/compare/authkestra-actix-v0.15.3...authkestra-actix-v0.16.0) - 2026-12-10
 
 ### Added

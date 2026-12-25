@@ -11,9 +11,9 @@ pub struct Model {
     pub user_code: String,
     pub client_id: String,
     pub scope: String,
-    pub expires_at: DateTimeUtc,
+    pub expires_at: TimeDateTimeWithTimeZone,
     pub status: Json,
-    pub last_polled_at: Option<DateTimeUtc>,
+    pub last_polled_at: Option<TimeDateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

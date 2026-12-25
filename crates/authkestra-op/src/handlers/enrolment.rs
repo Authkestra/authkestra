@@ -10,9 +10,9 @@ use crate::attestation::{
 use crate::error::OpError;
 use authkestra_engine::token::TokenManager;
 use base64::Engine;
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use time::{Duration, OffsetDateTime};
 
 /// The wire `typ` header on every attestation this crate issues (spec
 /// §3.3). Shared as a constant so enrolment and re-issuance can never
@@ -120,7 +120,8 @@ pub struct AttestationResponse {
     /// (`handle_reissue_start` / `handle_complete_challenge`). Computed from
     /// `AttestationConfig::attestation_reissue_after_secs` so the interval
     /// is owned by server config, not duplicated as a client constant.
-    pub reissue_after: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub reissue_after: OffsetDateTime,
 }
 
 /// Begins enrolment for a brand-new device or service key (spec §5.6 steps
@@ -333,7 +334,8 @@ async fn issue_challenge(
     rand::RngCore::fill_bytes(&mut rand::rng(), &mut buf);
     let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
 
-    let expires_at = Utc::now() + Duration::seconds(config.challenge_ttl_secs as i64);
+    let expires_at =
+        OffsetDateTime::now_utc() + Duration::seconds(config.challenge_ttl_secs as i64);
 
     challenges
         .store_challenge(EnrolmentChallenge {
@@ -373,7 +375,7 @@ pub async fn handle_complete_challenge(
         .await?
         .ok_or(OpError::InvalidChallenge)?;
 
-    if challenge.is_expired(Utc::now()) {
+    if challenge.is_expired(OffsetDateTime::now_utc()) {
         return Err(OpError::InvalidChallenge);
     }
 
@@ -421,7 +423,8 @@ pub async fn handle_complete_challenge(
     Ok(AttestationResponse {
         attestation,
         expires_in: config.attestation_ttl_secs,
-        reissue_after: Utc::now() + Duration::seconds(config.attestation_reissue_after_secs as i64),
+        reissue_after: OffsetDateTime::now_utc()
+            + Duration::seconds(config.attestation_reissue_after_secs as i64),
     })
 }
 

@@ -42,13 +42,13 @@ use async_trait::async_trait;
 /// `AuthorizationCodeStore::consume_code`.
 pub use authkestra_engine::store::traits::{ClientAssertionStore, NoClientAssertionStore};
 use base64::Engine;
-use chrono::{DateTime, TimeZone, Utc};
 use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use time::OffsetDateTime;
 
 /// The only `client_assertion_type` this OP accepts (RFC 7523 §2.2).
 ///
@@ -90,7 +90,7 @@ pub struct VerifiedClientAssertion {
     pub jti: String,
     /// The assertion's `exp`. Replay tracking need only remember `jti` until
     /// this instant — after it, the assertion is refused on `exp` anyway.
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: OffsetDateTime,
 }
 
 /// Single-process, in-memory replay tracking.
@@ -112,7 +112,7 @@ pub struct VerifiedClientAssertion {
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct MemoryClientAssertionStore {
-    seen: Arc<Mutex<HashMap<String, DateTime<Utc>>>>,
+    seen: Arc<Mutex<HashMap<String, OffsetDateTime>>>,
 }
 
 impl MemoryClientAssertionStore {
@@ -127,9 +127,9 @@ impl authkestra_engine::store::traits::ClientAssertionStore for MemoryClientAsse
     async fn record_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         if expires_at <= now {
             return Ok(false);
         }
@@ -425,15 +425,17 @@ pub fn verify_client_assertion(
         return Err(OpError::InvalidClientAssertion);
     }
 
-    let expires_at = match Utc.timestamp_opt(data.claims.exp, 0).single() {
-        Some(t) => t,
-        None => {
+    let expires_at = match OffsetDateTime::from_unix_timestamp(data.claims.exp) {
+        Ok(t) => t,
+        Err(_) => {
             tracing::warn!(client_id = %client.client_id, exp = data.claims.exp, "client assertion exp is not a representable timestamp");
             return Err(OpError::InvalidClientAssertion);
         }
     };
 
-    if expires_at > Utc::now() + chrono::Duration::seconds(MAX_CLIENT_ASSERTION_LIFETIME_SECS) {
+    if expires_at
+        > OffsetDateTime::now_utc() + time::Duration::seconds(MAX_CLIENT_ASSERTION_LIFETIME_SECS)
+    {
         tracing::warn!(
             client_id = %client.client_id,
             "client assertion exp is further out than MAX_CLIENT_ASSERTION_LIFETIME_SECS"
@@ -524,8 +526,8 @@ pub(crate) mod tests {
             "sub": "svc-1",
             "aud": "https://auth.example.com/token",
             "jti": "jti-1",
-            "exp": (Utc::now() + chrono::Duration::seconds(60)).timestamp(),
-            "iat": Utc::now().timestamp(),
+            "exp": (OffsetDateTime::now_utc() + time::Duration::seconds(60)).unix_timestamp(),
+            "iat": OffsetDateTime::now_utc().unix_timestamp(),
         })
     }
 
@@ -762,7 +764,9 @@ pub(crate) mod tests {
         let client = test_client(Some(jwks_of(&[&key])));
         let mut claims = good_claims();
         // Beyond jsonwebtoken's 60s default leeway.
-        claims["exp"] = Value::from((Utc::now() - chrono::Duration::seconds(600)).timestamp());
+        claims["exp"] = Value::from(
+            (OffsetDateTime::now_utc() - time::Duration::seconds(600)).unix_timestamp(),
+        );
         let assertion = sign_assertion(&key, None, claims, Algorithm::ES256);
 
         assert!(matches!(
@@ -790,7 +794,8 @@ pub(crate) mod tests {
         let key = generate_test_key(None);
         let client = test_client(Some(jwks_of(&[&key])));
         let mut claims = good_claims();
-        claims["exp"] = Value::from((Utc::now() + chrono::Duration::days(3650)).timestamp());
+        claims["exp"] =
+            Value::from((OffsetDateTime::now_utc() + time::Duration::days(3650)).unix_timestamp());
         let assertion = sign_assertion(&key, None, claims, Algorithm::ES256);
 
         assert!(
@@ -908,7 +913,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn memory_store_spends_a_jti_exactly_once() {
         let mut store = MemoryClientAssertionStore::new();
-        let exp = Utc::now() + chrono::Duration::seconds(60);
+        let exp = OffsetDateTime::now_utc() + time::Duration::seconds(60);
 
         assert!(store.record_jti("jti-1", exp).await.unwrap());
         assert!(!store.record_jti("jti-1", exp).await.unwrap());
@@ -918,7 +923,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn no_store_refuses_rather_than_permitting_replay() {
         let mut store = authkestra_engine::store::traits::NoClientAssertionStore::default();
-        let exp = Utc::now() + chrono::Duration::seconds(60);
+        let exp = OffsetDateTime::now_utc() + time::Duration::seconds(60);
         // No store configured is a hard error, not `Ok(false)` — same
         // shape as `NoDpopReplayStore`, and distinguishable from a real
         // replay by anything downstream that inspects the error rather

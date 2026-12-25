@@ -157,7 +157,7 @@ impl ReproofRequirement {
     /// See [`ReproofRequirement::check_at`] for the semantics; this is that
     /// method with the current Unix time.
     pub fn check(&self, identity: &Identity) -> Result<(), ReproofFailure> {
-        self.check_at(identity, chrono::Utc::now().timestamp())
+        self.check_at(identity, time::OffsetDateTime::now_utc().unix_timestamp())
     }
 
     /// Checks `identity` against this requirement as of `now` (a Unix
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn check_reads_the_real_clock() {
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         assert_eq!(gate_300().check(&authenticated_at(now)), Ok(()));
         assert!(matches!(
             gate_300().check(&authenticated_at(now - 3600)),

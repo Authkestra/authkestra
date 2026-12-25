@@ -18,7 +18,7 @@ pub struct SessionConfig {
     /// The path for which the cookie is valid.
     pub path: String,
     /// The maximum age of the session.
-    pub max_age: Option<chrono::Duration>,
+    pub max_age: Option<time::Duration>,
     /// Key used to encrypt intermediate OAuth state cookies.
     /// Must be 32 bytes for AES-256-GCM.
     pub state_encryption_key: [u8; 32],
@@ -47,7 +47,7 @@ impl SessionConfig {
             http_only: true,
             same_site: SameSite::Lax,
             path: "/".to_string(),
-            max_age: Some(chrono::Duration::hours(24)),
+            max_age: Some(time::Duration::hours(24)),
             state_encryption_key,
         }
     }
@@ -102,7 +102,8 @@ pub struct Session {
     /// The identity associated with this session.
     pub identity: Identity,
     /// When the session expires.
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: time::OffsetDateTime,
 }
 
 /// Trait for implementing session persistence.
@@ -124,7 +125,7 @@ impl<S: crate::store::KvStore<Session>> SessionStore for S {
             .await
             .map_err(|e| AuthError::Session(e.to_string()))?;
         if let Some(ref s) = session {
-            if s.expires_at <= chrono::Utc::now() {
+            if s.expires_at <= time::OffsetDateTime::now_utc() {
                 tracing::debug!("session expired in KvStore blanket load_session; deleting");
                 let _ = self.delete(id).await;
                 return Ok(None);
@@ -134,7 +135,7 @@ impl<S: crate::store::KvStore<Session>> SessionStore for S {
     }
 
     async fn save_session(&self, session: &Session) -> Result<(), AuthError> {
-        let ttl_secs = (session.expires_at - chrono::Utc::now()).num_seconds();
+        let ttl_secs = (session.expires_at - time::OffsetDateTime::now_utc()).whole_seconds();
         let ttl = std::time::Duration::from_secs(if ttl_secs > 0 { ttl_secs as u64 } else { 0 });
         self.set(&session.id, session.clone(), ttl)
             .await
@@ -150,7 +151,7 @@ impl<S: crate::store::KvStore<Session>> SessionStore for S {
 
 impl Session {
     /// Creates a new Session.
-    pub fn new(id: String, identity: Identity, expires_at: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn new(id: String, identity: Identity, expires_at: time::OffsetDateTime) -> Self {
         Self {
             id,
             identity,
@@ -164,8 +165,8 @@ mod tests {
     use super::*;
     use crate::store::memory::MemoryStore;
     use crate::store::KvStore;
-    use chrono::{Duration, Utc};
     use std::collections::HashMap;
+    use time::{Duration, OffsetDateTime};
 
     /// Verifies that `SessionConfig::default` generates distinct random keys and redacts Debug output.
     #[test]
@@ -244,7 +245,7 @@ mod tests {
         let expired_session = Session::new(
             "sess_expired".to_string(),
             identity.clone(),
-            Utc::now() - Duration::minutes(10),
+            OffsetDateTime::now_utc() - Duration::minutes(10),
         );
         // Put in KV store with positive TTL so it's physically present
         store
@@ -268,11 +269,31 @@ mod tests {
         let valid_session = Session::new(
             "sess_valid".to_string(),
             identity,
-            Utc::now() + Duration::minutes(30),
+            OffsetDateTime::now_utc() + Duration::minutes(30),
         );
         store.save_session(&valid_session).await.unwrap();
         let loaded_valid = store.load_session("sess_valid").await.unwrap();
         assert!(loaded_valid.is_some());
         assert_eq!(loaded_valid.unwrap().id, "sess_valid");
+    }
+}
+
+#[cfg(test)]
+mod timestamp_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_session_timestamp_round_trips_as_rfc3339() {
+        let old = serde_json::json!({
+            "id": "session",
+            "identity": {
+                "provider_id": "test", "external_id": "user",
+                "email": null, "username": null, "attributes": {}
+            },
+            "expires_at": "2025-01-02T03:04:05.123456789Z"
+        });
+        let migrated: Session = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(migrated.expires_at.nanosecond(), 123_456_789);
+        assert_eq!(serde_json::to_value(migrated).unwrap(), old);
     }
 }

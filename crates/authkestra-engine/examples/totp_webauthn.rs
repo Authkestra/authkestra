@@ -32,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut attributes = std::collections::HashMap::new();
     attributes.insert(
         IDENTITY_ATTR_AUTH_TIME.to_string(),
-        chrono::Utc::now().timestamp().to_string(),
+        time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
     );
     let identity = Identity {
         provider_id: "example".to_string(),

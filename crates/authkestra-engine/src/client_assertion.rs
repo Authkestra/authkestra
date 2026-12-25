@@ -16,9 +16,9 @@
 //! See [`mint_client_assertion`] for the minting logic itself.
 
 use crate::auth::error::AuthError;
-use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde::Serialize;
+use time::OffsetDateTime;
 
 /// The `client_assertion_type` value RFC 7523 §2.2 requires when presenting
 /// a `private_key_jwt` assertion at a token endpoint.
@@ -78,16 +78,16 @@ pub fn mint_client_assertion(
     lifetime_secs: i64,
 ) -> Result<String, AuthError> {
     let lifetime_secs = lifetime_secs.clamp(1, MAX_CLIENT_ASSERTION_LIFETIME_SECS);
-    let now = Utc::now();
-    let exp = now + chrono::Duration::seconds(lifetime_secs);
+    let now = OffsetDateTime::now_utc();
+    let exp = now + time::Duration::seconds(lifetime_secs);
 
     let claims = AssertionClaims {
         iss: client_id,
         sub: client_id,
         aud: audience,
         jti: uuid::Uuid::new_v4().to_string(),
-        exp: exp.timestamp(),
-        iat: now.timestamp(),
+        exp: exp.unix_timestamp(),
+        iat: now.unix_timestamp(),
     };
 
     let mut header = Header::new(alg);

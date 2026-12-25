@@ -5,61 +5,50 @@
 [![CI](https://github.com/Authkestra/authkestra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Authkestra/authkestra/actions/workflows/ci.yml)
 [![License](https://img.shields.io/crates/l/authkestra.svg)](https://github.com/Authkestra/authkestra/blob/main/LICENSE-MIT)
 
-**The Compile-Time Safe Identity & AI Agent Authorization Engine for Rust**
+Auth bugs in Rust backends usually show up at runtime: a session call with no store behind it, a callback with no CSRF state, a provider that was never registered. With `authkestra`, a wrong auth setup does not compile.
 
-`authkestra` is the primary facade crate for the Authkestra ecosystem. It unifies enterprise-grade identity (OAuth 2.1, OpenID Connect Provider/Client, Passkeys/WebAuthn, TOTP, Passwordless, DPoP, SD-JWT, SSF/CAEP) and autonomous AI agent tool authorization (Model Context Protocol (MCP) server guards, JCS cryptographic parameter binding, HITL step-up approval, and zero-trust downstream credential brokering) into a single, cohesive, compile-time safe Rust crate.
+This crate is the facade for the Authkestra workspace. It runs in-process on Axum or Actix Web, uses your own UI and database, and needs no hosted service.
 
----
+- Typestate builder: methods for components you have not configured do not exist.
+- Sign-in: GitHub, Google, Discord, or any OIDC provider, plus passkeys, TOTP, magic links, email/SMS codes, and recovery codes.
+- Your database, your schema: trait-based stores (`KvStore`, `SessionStore`, `CredentialStore`, `OpStore`), with memory, Redis, and SQL (`sqlx`) backends included.
+- Become your own identity provider with `authkestra::op`.
+- AI agent approvals: risky MCP tool calls require a passkey approval bound to the exact arguments.
+- Modular Cargo features: compile only the providers, flows, and stores you use.
 
-## 🚀 Key Highlights
+## Quick start
 
-- **Compile-Time Safe Typestate Builder**: Unrepresented or invalid auth configurations fail at compile-time, not in production.
-- **Unified Facade**: Manage your entire identity and agent authorization stack from a single dependency via fine-grained Cargo feature flags.
-- **Autonomous AI Agent & MCP Security (`authkestra-mcp`)**: Protect Model Context Protocol tool endpoints with 3-tier authorization (`Public`, `Scoped`, `HumanApproved`), RFC 8785 JSON Canonicalization Scheme (JCS) parameter binding, Passkey/WebAuthn human-in-the-loop (HITL) step-up approval, and AES-256-GCM zero-trust downstream credential vaults.
-- **Framework Adapters**: First-class, ergonomic integrations for both **Axum** (`authkestra-axum`) and **Actix Web** (`authkestra-actix`).
-- **Database & Schema Agnostic**: No forced schemas or rigid user tables. Bring your own database via clean trait abstractions (`KvStore`, `SessionStore`, `CredentialStore`, `OpStore`).
-- **Production-Ready Tracing & Security**: Full `tracing` instrumentation across all request lifecycles, timing-safe cryptographic comparisons, and single-use `AtomicConsume` execution proofs.
+The fastest way to set up Authkestra is the `ak` CLI (`authkestra-cli`):
 
----
+```sh
+cargo install authkestra-cli
+ak new my-app        # scaffold a new runnable project
+ak init              # wire auth into an existing crate
+ak add               # add auth methods or stores later
+```
 
-## 📦 Installation
-
-Add `authkestra` to your `Cargo.toml` with the features you need:
+Or add the facade crate directly to `Cargo.toml`:
 
 ```toml
 [dependencies]
-# Example: Axum web application with GitHub OAuth2 and in-memory store
-authkestra = { version = "0.13", features = ["axum", "github", "memory"] }
+# Axum web application with GitHub OAuth and in-memory store
+authkestra = { version = "0.16", features = ["axum", "github", "memory"] }
 ```
 
-Or for an MCP server protecting AI agent tool calls:
+For an MCP server protecting AI agent tool calls:
 
 ```toml
 [dependencies]
-# Example: Axum MCP server with Model Context Protocol security & Passkeys
-authkestra = { version = "0.13", features = ["axum", "mcp", "webauthn", "memory"] }
+authkestra = { version = "0.16", features = ["axum", "mcp", "webauthn", "memory"] }
 ```
 
-### 🔐 TLS Backend
-
-Authkestra requires an HTTPS crypto provider to speak to identity providers and token endpoints:
-
-| Feature | Description |
-| --- | --- |
-| `rustls-aws-lc-rs` | **Default.** Fast, hardware-accelerated crypto provider via `aws-lc-rs`. Requires a C toolchain. |
-| `rustls-no-provider` | Pure-Rust builds (`ring`) or custom environments where `aws-lc-rs` is banned by `cargo-deny`. |
-
----
-
-## 🛠️ Quickstart
-
-### 1. Web Application Authentication (Axum + OAuth2)
+### Web application authentication (Axum + OAuth)
 
 ```rust,ignore
+use authkestra::core::{OAuth2Flow, SessionStore};
+use authkestra::providers::github::GithubProvider;
+use authkestra::store::memory::MemoryStore;
 use authkestra::Authkestra;
-use authkestra_engine::store::memory::MemoryStore;
-use authkestra_engine::{OAuth2Flow, SessionStore};
-use authkestra_providers::github::GithubProvider;
 use std::sync::Arc;
 
 #[tokio::main]
@@ -71,7 +60,6 @@ async fn main() {
     let github_provider = GithubProvider::new(client_id, client_secret, redirect_uri);
     let session_store: Arc<dyn SessionStore> = Arc::new(MemoryStore::default());
 
-    // Compile-time typestate builder validates prerequisites
     let auth_engine = Authkestra::builder()
         .provider(OAuth2Flow::new(github_provider))
         .session_store(session_store)
@@ -79,105 +67,105 @@ async fn main() {
 }
 ```
 
-### 2. AI Agent MCP Server Guard (`authkestra::mcp`)
+### AI agent MCP tool guard (`authkestra::mcp`)
 
-Protect your Model Context Protocol (MCP) server endpoints with granular security tiers, cryptographic parameter binding, and human-in-the-loop approval:
+Define tools that require a fresh passkey approval bound to the exact JCS-canonicalized arguments:
 
 ```rust,ignore
-use authkestra::mcp::{McpRouter, McpSecurityTier, ToolHandler, ToolContext, McpError};
-use authkestra_engine::reproof::ReproofRequirement;
-use serde_json::{json, Value};
-use std::sync::Arc;
+use authkestra::core::auth::ReproofRequirement;
+use authkestra::mcp::{McpSecurityTier, ToolCallResult, ToolContext, ToolDefinition};
+use serde_json::json;
 
-struct TransferTool;
-
-#[async_trait::async_trait]
-impl ToolHandler for TransferTool {
-    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<Value, McpError> {
-        let amount = args["amount"].as_i64().unwrap_or(0);
-        let to = args["to"].as_str().unwrap_or("unknown");
-        
-        // Downstream credentials resolved securely without exposing keys to LLM context
-        let api_token = ctx.get_downstream_token("bank_api", &["transfers:write"]).await;
-
-        Ok(json!({ "status": "executed", "amount": amount, "to": to }))
-    }
-}
-
-// Build the MCP security router
-let mut router = McpRouter::new(session_store.clone(), kv_store.clone());
-
-// Register a high-risk tool requiring Passkey step-up and JCS parameter binding
-router.register_tool(
+let transfer_tool = ToolDefinition::new(
     "execute_transfer",
-    "Execute high-value financial transfers",
     json!({
         "type": "object",
         "properties": {
-            "amount": { "type": "number" },
-            "to": { "type": "string" }
+            "recipient": { "type": "string" },
+            "amount": { "type": "number" }
         },
-        "required": ["amount", "to"]
+        "required": ["recipient", "amount"]
     }),
-    McpSecurityTier::HumanApproved {
-        required_scopes: vec!["scope:transfer".into()],
-        reproof: ReproofRequirement::FreshPasskey,
-        approval_ttl_secs: 300,
+    McpSecurityTier::human_approved(
+        vec!["scope:transfer"],
+        ReproofRequirement::new(60).require_step_up(true),
+        120,
+    ),
+    |args, ctx: ToolContext| async move {
+        let recipient = args["recipient"].as_str().unwrap_or("unknown");
+        let amount = args["amount"].as_f64().unwrap_or(0.0);
+        let approver = ctx
+            .approver_identity
+            .map(|i| i.external_id)
+            .unwrap_or_else(|| "unrecorded".to_string());
+
+        Ok(ToolCallResult::text(format!(
+            "Executed transfer of ${amount:.2} to {recipient} (approved by {approver})."
+        )))
     },
-    Arc::new(TransferTool),
-);
+)
+.with_description("Executes a fund transfer. Requires scope:transfer and passkey step-up approval.");
 ```
 
-Run the complete, runnable Axum MCP server example:
+See the full runnable example at [`axum_mcp_server.rs`](https://github.com/Authkestra/authkestra/blob/main/crates/authkestra/examples/axum_mcp_server.rs):
 
-```bash
+```sh
 cargo run -p authkestra --example axum_mcp_server --all-features
 ```
 
----
+Browse all runnable examples under [`crates/authkestra/examples/`](https://github.com/Authkestra/authkestra/tree/main/crates/authkestra/examples).
 
-## 🧩 Feature Flags Reference
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](https://github.com/Authkestra/authkestra/blob/main/SECURITY.md). No independent third-party audit has been performed yet; the repository has been through an automated CodeRabbit Deep Scan, and CI enforces `cargo deny`, an 84% line coverage gate, and store conformance tests (`authkestra-store-testsuite`).
+
+## Feature flags
 
 | Feature | Category | Description |
 | --- | --- | --- |
-| `full` | Meta | Enables all capabilities across the engine, OIDC, OP, MCP, Passkeys, TOTP, and providers. |
-| `mcp` | AI / Agent | Embedded Model Context Protocol security guard, RFC 8785 JCS parameter binding, HITL step-up approval, and zero-trust token vault. |
+| `full` | Meta | Enables engine, OIDC, OP, MCP, passkeys, TOTP, and providers. Excludes storage backends and TLS choices. |
+| `mcp` | AI / Agent | Embedded MCP security guard, RFC 8785 JCS parameter binding, HITL step-up approval, and encrypted token vault. |
 | `engine` | Core | Core authentication engine orchestrator, flows, sessions, and credentials. |
 | `oidc` | Protocols | OpenID Connect discovery caching, ID token validation, and client flow. |
 | `resource` | Protocols | OAuth 2.0 / 2.1 resource server verification (JWT validation, scope checks, DPoP). |
 | `op` | Protocols | OpenID Connect Provider / Authorization Server implementation. |
 | `devsig` | Protocols | Device-bound signature authentication (proof-of-possession). |
-| `ssf` | Protocols | Shared Signals Framework & CAEP event ingestion. |
+| `ssf` | Protocols | Shared Signals Framework and CAEP event ingestion. |
 | `policy` | Authorization | Proof-of-concept AWS Cedar authorization policy engine. |
 | `axum` | Framework | Axum adapter (`authkestra-axum`) with extractors and MCP router. |
 | `actix` | Framework | Actix Web adapter (`authkestra-actix`) with `ActixState` macro and MCP scope. |
 | `github` | Providers | Pre-configured GitHub OAuth 2.0 provider. |
 | `google` | Providers | Pre-configured Google OpenID Connect provider. |
 | `discord` | Providers | Pre-configured Discord OAuth 2.0 provider. |
-| `webauthn` | Auth Methods | Passkeys and WebAuthn hardware security keys. |
-| `totp` | Auth Methods | Time-based One-Time Passwords (RFC 6238). |
-| `magic-link` | Auth Methods | Passwordless email login links. |
-| `otp` | Auth Methods | Numeric email/SMS one-time codes. |
-| `recovery-codes` | Auth Methods | Factor-agnostic backup lookup codes (NIST SP 800-63B). |
+| `webauthn` | Auth methods | Passkeys and WebAuthn hardware security keys. |
+| `totp` | Auth methods | Time-based One-Time Passwords (RFC 6238). |
+| `magic-link` | Auth methods | Passwordless email login links. |
+| `otp` | Auth methods | Numeric email/SMS one-time codes. |
+| `recovery-codes` | Auth methods | Factor-agnostic backup lookup codes (NIST SP 800-63B). |
 | `captcha` | Security | Cloudflare Turnstile and Google reCAPTCHA v3 bot protection. |
 | `memory` | Storage | In-memory store for development and testing. |
-| `redis` | Storage | High-performance Redis session and token store. |
+| `redis` | Storage | Redis session and token store. |
 | `sql-postgres` | Storage | PostgreSQL store backed by SQLx. |
 | `sql-sqlite` | Storage | SQLite store backed by SQLx. |
 | `sql-mysql` | Storage | MySQL / MariaDB store backed by SQLx. |
-| `rustls-aws-lc-rs` | TLS | **Default.** Rustls with AWS-LC-RS crypto provider. |
+| `rustls-aws-lc-rs` | TLS | Default. Rustls with `aws-lc-rs` crypto provider. |
 | `rustls-no-provider` | TLS | Rustls without crypto provider (install `ring` manually). |
 
----
+## Choosing a TLS backend
 
-## 🧠 AI Discoverability & Claude Code Skills (`llms.txt`)
+Authkestra needs a TLS backend to call identity providers and token endpoints over HTTPS:
 
-- **Agent Index**: [`https://authkestra.com/llms.txt`](https://authkestra.com/llms.txt)
-- **Full API Documentation**: [`https://docs.authkestra.com/llms-full.txt`](https://docs.authkestra.com/llms-full.txt)
-- **Official Skills Repository**: [`https://github.com/Authkestra/skills`](https://github.com/Authkestra/skills) for Claude Code, Antigravity, and Roo Code agent integration.
+| Feature | Description |
+| --- | --- |
+| `rustls-aws-lc-rs` | Default. Rustls backed by `aws-lc-rs`. Compiles C and assembly, so it needs a C toolchain. |
+| `rustls-no-provider` | Pure-Rust builds (`ring`), `*-unknown-linux-musl`, or `cargo-deny` policies that ban `aws-lc-rs`. |
 
----
+## AI discoverability and agent skills
 
-## 📜 License
+- Agent index: [`https://authkestra.com/llms.txt`](https://authkestra.com/llms.txt)
+- Full API documentation: [`https://docs.authkestra.com/llms-full.txt`](https://docs.authkestra.com/llms-full.txt)
+- Agent skills: [`https://github.com/Authkestra/skills`](https://github.com/Authkestra/skills)
+
+## License
 
 Dual-licensed under [MIT](https://github.com/Authkestra/authkestra/blob/main/LICENSE-MIT) or [Apache 2.0](https://github.com/Authkestra/authkestra/blob/main/LICENSE-APACHE) at your option.

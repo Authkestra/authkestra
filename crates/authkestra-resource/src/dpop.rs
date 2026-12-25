@@ -16,9 +16,9 @@
 
 use crate::jwt::ValidationError;
 use authkestra_engine::store::{AtomicInsert, KvStore};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// The freshness window a DPoP proof presented to a protected resource is
 /// checked against, and, by the same convention
@@ -43,7 +43,7 @@ pub trait DpopReplayStore: Send + Sync {
     async fn check_and_record_dpop_jti(
         &self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, ValidationError>;
 }
 
@@ -65,7 +65,7 @@ impl DpopReplayStore for NoDpopReplayStore {
     async fn check_and_record_dpop_jti(
         &self,
         _jti: &str,
-        _expires_at: DateTime<Utc>,
+        _expires_at: OffsetDateTime,
     ) -> Result<bool, ValidationError> {
         tracing::error!(
             "a DPoP-bound access token was presented along with a DPoP proof, but no \
@@ -93,12 +93,13 @@ pub struct DpopJtiRecord {
     /// separately.
     pub jti: String,
     /// When this record — and the replay protection it provides — expires.
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
 }
 
 impl DpopJtiRecord {
     /// Creates a new record for a freshly spent `jti`.
-    pub fn new(jti: String, expires_at: DateTime<Utc>) -> Self {
+    pub fn new(jti: String, expires_at: OffsetDateTime) -> Self {
         Self { jti, expires_at }
     }
 }
@@ -115,12 +116,10 @@ where
     async fn check_and_record_dpop_jti(
         &self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, ValidationError> {
         tracing::trace!("attempting to record dpop proof jti");
-        let ttl = expires_at
-            .signed_duration_since(Utc::now())
-            .to_std()
+        let ttl = std::time::Duration::try_from(expires_at - OffsetDateTime::now_utc())
             .unwrap_or(Duration::from_secs(0));
 
         self.insert_if_absent(jti, DpopJtiRecord::new(jti.to_string(), expires_at), ttl)
@@ -142,7 +141,7 @@ mod tests {
     #[tokio::test]
     async fn first_use_of_a_jti_is_accepted() {
         let store = MemoryStore::<DpopJtiRecord>::new();
-        let expires_at = Utc::now() + chrono::Duration::seconds(60);
+        let expires_at = OffsetDateTime::now_utc() + time::Duration::seconds(60);
 
         let accepted = store
             .check_and_record_dpop_jti("jti-1", expires_at)
@@ -154,7 +153,7 @@ mod tests {
     #[tokio::test]
     async fn a_replayed_jti_is_rejected() {
         let store = MemoryStore::<DpopJtiRecord>::new();
-        let expires_at = Utc::now() + chrono::Duration::seconds(60);
+        let expires_at = OffsetDateTime::now_utc() + time::Duration::seconds(60);
 
         assert!(store
             .check_and_record_dpop_jti("jti-1", expires_at)
@@ -174,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn distinct_jtis_are_independent() {
         let store = MemoryStore::<DpopJtiRecord>::new();
-        let expires_at = Utc::now() + chrono::Duration::seconds(60);
+        let expires_at = OffsetDateTime::now_utc() + time::Duration::seconds(60);
 
         assert!(store
             .check_and_record_dpop_jti("jti-1", expires_at)
@@ -189,7 +188,7 @@ mod tests {
     #[tokio::test]
     async fn no_dpop_replay_store_fails_closed() {
         let err = NoDpopReplayStore
-            .check_and_record_dpop_jti("jti-1", Utc::now())
+            .check_and_record_dpop_jti("jti-1", OffsetDateTime::now_utc())
             .await
             .expect_err("the fail-closed default must refuse every proof");
         assert!(matches!(err, ValidationError::DpopReplayUnavailable(_)));

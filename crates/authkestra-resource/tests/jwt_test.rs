@@ -1356,7 +1356,7 @@ impl DpopProofBuilder {
         let mut payload = serde_json::json!({
             "htm": self.htm,
             "htu": self.htu,
-            "iat": chrono::Utc::now().timestamp(),
+            "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
             "jti": self.jti,
         });
         if let Some(ath) = &self.ath {

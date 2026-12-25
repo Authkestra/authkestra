@@ -793,7 +793,7 @@ async fn expired_session_in_actix_extractor_is_rejected_and_cleaned_up() {
             username: None,
             attributes: HashMap::new(),
         },
-        chrono::Utc::now() - chrono::Duration::minutes(5),
+        time::OffsetDateTime::now_utc() - time::Duration::minutes(5),
     );
     session_store.save_session(&expired_session).await.unwrap();
 
@@ -977,7 +977,7 @@ async fn logout_via_post_succeeds_for_same_origin_actix() {
             username: None,
             attributes: HashMap::new(),
         },
-        chrono::Utc::now() + chrono::Duration::hours(1),
+        time::OffsetDateTime::now_utc() + time::Duration::hours(1),
     );
     session_store.save_session(&valid_session).await.unwrap();
 

@@ -66,7 +66,9 @@ Thank you for your interest in contributing to Authkestra! We welcome contributi
     cargo deny check
     ```
 
-5. **Submit a Pull Request**: Push your branch to your fork and submit a pull request to the `main` branch of the main repository.
+5. **Sign Your Commits**: This repository requires verified commit signatures on `main`. Sign commits with a GPG or SSH key configured on your GitHub account (`git commit -S`, or set `commit.gpgsign = true` globally) rather than DCO `Signed-off-by` trailers (`git commit -s`). See [GitHub's commit signature verification docs](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) for setup steps.
+
+6. **Submit a Pull Request**: Push your branch to your fork and submit a pull request to the `main` branch of the main repository.
 
 ## Documentation
 

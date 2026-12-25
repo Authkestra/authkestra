@@ -233,7 +233,7 @@ async fn verify_dpop_binding<S: OpStore + ?Sized>(
         req.htm.as_deref().unwrap_or("GET"),
         req.htu.as_deref(),
         Some(&ath),
-        chrono::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS),
+        time::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS),
     ) {
         Ok(v) => v,
         Err(e) => {
@@ -253,22 +253,21 @@ async fn verify_dpop_binding<S: OpStore + ?Sized>(
         });
     }
 
-    // Anchored to the proof's own `iat`, not `Utc::now()`: anchoring to now
+    // Anchored to the proof's own `iat`, not `OffsetDateTime::now_utc()`: anchoring to now
     // lets the replay record expire before the proof's own freshness
     // boundary (`iat + max_age`) whenever the request is processed even
     // slightly after `iat`, leaving a narrow but real replay window. Same
     // reasoning, and the same `+ 1s` boundary guard, as the `/token` and
     // resource-server paths.
-    let iat_dt =
-        chrono::DateTime::<chrono::Utc>::from_timestamp(verified.iat, 0).ok_or_else(|| {
-            UserInfoErrorResponse {
-                error: "invalid_token".to_string(),
-                error_description: "The DPoP proof is invalid".to_string(),
-            }
-        })?;
+    let iat_dt = time::OffsetDateTime::from_unix_timestamp(verified.iat).map_err(|_| {
+        UserInfoErrorResponse {
+            error: "invalid_token".to_string(),
+            error_description: "The DPoP proof is invalid".to_string(),
+        }
+    })?;
     let expires_at = iat_dt
-        + chrono::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS)
-        + chrono::Duration::seconds(1);
+        + time::Duration::seconds(crate::dpop::DPOP_PROOF_MAX_AGE_SECS)
+        + time::Duration::seconds(1);
 
     match op_store
         .check_and_record_dpop_jti(&verified.jti, expires_at)
@@ -529,7 +528,7 @@ mod tests {
                 let mut payload = serde_json::json!({
                     "htm": self.htm,
                     "htu": "https://op.example.com/userinfo",
-                    "iat": chrono::Utc::now().timestamp(),
+                    "iat": time::OffsetDateTime::now_utc().unix_timestamp(),
                     "jti": self.jti,
                 });
                 if let Some(ath) = &self.ath {

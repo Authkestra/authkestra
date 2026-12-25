@@ -14,16 +14,16 @@ use axum::{
     http::{header, Request, StatusCode},
     Router,
 };
-use chrono::Utc;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
+use time::OffsetDateTime;
 use tower::ServiceExt;
 
 fn make_identity(scopes: &[&str], auth_time_ago_secs: i64, step_up: bool) -> Identity {
     let mut attrs = HashMap::new();
     attrs.insert("scope".to_string(), scopes.join(" "));
-    let now = Utc::now().timestamp();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
     attrs.insert(
         "auth_time".to_string(),
         (now - auth_time_ago_secs).to_string(),

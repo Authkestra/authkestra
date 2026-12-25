@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1](https://github.com/Authkestra/authkestra/compare/authkestra-store-testsuite-v0.17.0...authkestra-store-testsuite-v0.17.1) - 2026-12-25
+
+### Other
+
+- add 5-year protocol direction to README and commit-signing rule to CONTRIBUTING ([#476](https://github.com/Authkestra/authkestra/pull/476))
+- release v0.17.0 ([#475](https://github.com/Authkestra/authkestra/pull/475))
+
+## [0.17.0](https://github.com/Authkestra/authkestra/compare/authkestra-store-testsuite-v0.16.3...authkestra-store-testsuite-v0.17.0) - 2026-12-25
+
+### Other
+
+- rewrite README opening, bump install to 0.16, add SECURITY.md ([#474](https://github.com/Authkestra/authkestra/pull/474))
+
 ## [0.16.2](https://github.com/Authkestra/authkestra/compare/authkestra-store-testsuite-v0.16.1...authkestra-store-testsuite-v0.16.2) - 2026-12-22
 
 ### Other

@@ -251,7 +251,7 @@ pub async fn handle_oauth_callback_erased(
         .insert("access_token".to_string(), token.access_token);
 
     if let Some(expires_in) = token.expires_in {
-        let expires_at = chrono::Utc::now().timestamp() + expires_in as i64;
+        let expires_at = time::OffsetDateTime::now_utc().unix_timestamp() + expires_in as i64;
         identity
             .attributes
             .insert("expires_at".to_string(), expires_at.to_string());
@@ -260,11 +260,11 @@ pub async fn handle_oauth_callback_erased(
         identity.attributes.insert("refresh_token".to_string(), rt);
     }
 
-    let session_duration = config.max_age.unwrap_or(chrono::Duration::hours(24));
+    let session_duration = config.max_age.unwrap_or(time::Duration::hours(24));
     let session = Session::new(
         uuid::Uuid::new_v4().to_string(),
         identity,
-        chrono::Utc::now() + session_duration,
+        time::OffsetDateTime::now_utc() + session_duration,
     );
 
     let user_id = session.identity.external_id.clone();

@@ -360,7 +360,7 @@ mod tests {
         let mut attributes = std::collections::HashMap::new();
         attributes.insert(
             IDENTITY_ATTR_AUTH_TIME.to_string(),
-            chrono::Utc::now().timestamp().to_string(),
+            time::OffsetDateTime::now_utc().unix_timestamp().to_string(),
         );
         Identity {
             provider_id: "test".to_string(),
@@ -433,7 +433,7 @@ mod tests {
         let mut attributes = std::collections::HashMap::new();
         attributes.insert(
             IDENTITY_ATTR_AUTH_TIME.to_string(),
-            (chrono::Utc::now().timestamp() - 3600).to_string(),
+            (time::OffsetDateTime::now_utc().unix_timestamp() - 3600).to_string(),
         );
         let stale = Identity {
             provider_id: "test".to_string(),

@@ -387,10 +387,10 @@ fn render_sql_session_store(store: StoreBackend) -> String {
          \x20       let Some((payload,)) = row else {{ return Ok(None); }};\n\
          \x20       let session: authkestra::core::Session = serde_json::from_str(&payload)\n\
          \x20           .map_err(|e| authkestra::core::AuthError::Session(e.to_string()))?;\n\
-         \x20       if session.expires_at <= chrono::Utc::now() {{\n\
+         \x20       if session.expires_at <= time::OffsetDateTime::now_utc() {{\n\
          \x20           let _ = sqlx::query(\"{del_expired_sql}\")\n\
          \x20               .bind(id)\n\
-         \x20               .bind(chrono::Utc::now().timestamp())\n\
+         \x20               .bind(time::OffsetDateTime::now_utc().unix_timestamp())\n\
          \x20               .execute(&self.pool)\n\
          \x20               .await;\n\
          \x20           return Ok(None);\n\
@@ -404,7 +404,7 @@ fn render_sql_session_store(store: StoreBackend) -> String {
          \x20       sqlx::query(\"{save_sql}\")\n\
          \x20           .bind(&session.id)\n\
          \x20           .bind(payload)\n\
-         \x20           .bind(session.expires_at.timestamp())\n\
+         \x20           .bind(session.expires_at.unix_timestamp())\n\
          \x20           .execute(&self.pool)\n\
          \x20           .await\n\
          \x20           .map_err(|e| authkestra::core::AuthError::Session(e.to_string()))?;\n\

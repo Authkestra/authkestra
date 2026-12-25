@@ -171,7 +171,7 @@ where
             .await
             .map_err(|e| AuthError::Internal(format!("magic-link store write failed: {e}")))?;
 
-        let expires_at = chrono::Utc::now().timestamp() + ttl.as_secs() as i64;
+        let expires_at = time::OffsetDateTime::now_utc().unix_timestamp() + ttl.as_secs() as i64;
         tracing::debug!(subject = %subject, expires_at, "minted a magic link");
 
         Ok(MagicLinkToken { secret, expires_at })

@@ -5,8 +5,8 @@ use crate::dpop::{DpopReplayStore, NoDpopReplayStore};
 use crate::refresh::RefreshTokenStore;
 use authkestra_engine::store::traits::{ClientAssertionStore, NoClientAssertionStore};
 use authkestra_engine::token::dpop_nonce::DpopNonces;
-use chrono::{DateTime, Utc};
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 /// A unified store for all OpenID Provider state.
 /// This supertrait aggregates `ClientStore`, `AuthorizationCodeStore`,
@@ -34,7 +34,7 @@ pub trait OpStore:
     async fn record_client_assertion_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
         NoClientAssertionStore::default()
             .record_jti(jti, expires_at)
@@ -55,7 +55,7 @@ pub trait OpStore:
     async fn check_and_record_dpop_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
         NoDpopReplayStore::default()
             .check_and_record_dpop_jti(jti, expires_at)
@@ -342,7 +342,7 @@ where
     async fn record_client_assertion_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
         self.assertions.record_jti(jti, expires_at).await
     }
@@ -350,7 +350,7 @@ where
     async fn check_and_record_dpop_jti(
         &mut self,
         jti: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: OffsetDateTime,
     ) -> Result<bool, authkestra_engine::store::StoreError> {
         self.dpop_replays
             .check_and_record_dpop_jti(jti, expires_at)

@@ -2,8 +2,8 @@ use crate::config::OpConfig;
 use crate::device::{DeviceCodeSession, DeviceCodeStatus};
 use crate::store::OpStore;
 use base64::Engine;
-use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
 
 /// Request payload for the device authorization endpoint.
 #[derive(Debug, Deserialize)]
@@ -146,7 +146,7 @@ pub async fn handle_device_authorization(
         user_code.clone(),
         client_id.clone(),
         scope,
-        Utc::now() + Duration::seconds(config.device_code_ttl_secs as i64),
+        OffsetDateTime::now_utc() + Duration::seconds(config.device_code_ttl_secs as i64),
         DeviceCodeStatus::Pending,
     );
 

@@ -79,7 +79,7 @@ async fn state() -> (Arc<dyn CloneableOpStore>, Arc<TokenManager>, OpConfig) {
             username: None,
             attributes: std::collections::HashMap::new(),
         },
-        chrono::Utc::now() + chrono::Duration::seconds(60),
+        time::OffsetDateTime::now_utc() + time::Duration::seconds(60),
         false,
     );
     code.code_challenge = Some(CHALLENGE.to_string());
