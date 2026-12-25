@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a bug in an Authkestra crate or the ak CLI
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If this is a suspected security vulnerability, do not open a public issue. Report it privately through [GitHub Security Advisories](https://github.com/Authkestra/authkestra/security/advisories/new).
+
+  - type: dropdown
+    id: crate
+    attributes:
+      label: Affected crate
+      description: Select the primary crate where the bug occurs.
+      options:
+        - authkestra (facade)
+        - authkestra-engine
+        - authkestra-cli (ak)
+        - authkestra-axum
+        - authkestra-actix
+        - authkestra-op
+        - authkestra-mcp
+        - authkestra-resource
+        - authkestra-policy
+        - authkestra-ssf
+        - authkestra-devsig
+        - authkestra-oidc
+        - authkestra-providers
+        - authkestra-store-sqlx
+        - authkestra-store-testsuite
+        - authkestra-macros
+        - authkestra-crypto-util
+        - Other / workspace
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and feature flags
+      description: Crate version and enabled Cargo features.
+      placeholder: 'authkestra 0.17.0, features = ["axum", "webauthn", "sql-postgres"]'
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Rust version (`rustc --version`), OS, and database or Redis version if relevant.
+      placeholder: "rustc 1.85.0, Linux x86_64, PostgreSQL 16"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: Describe the bug and include any error messages, compiler diagnostics, or stack traces.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Share a minimal code snippet, `Cargo.toml` feature list, or `ak` command that triggers the issue.
+    validations:
+      required: false
