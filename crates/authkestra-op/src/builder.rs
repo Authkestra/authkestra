@@ -3,6 +3,7 @@ use crate::{
         AttestationConfig, AttestationStatusProvider, EnrolmentChallengeStore, SecondFactorVerifier,
     },
     config::OpConfig,
+    pre_sign::PreSignClaimsProvider,
     store::CloneableOpStore,
 };
 use authkestra_engine::auth::session::SessionStore;
@@ -28,6 +29,8 @@ pub struct Op<E = Missing, S = Missing> {
     pub second_factor_verifier: Option<Arc<dyn SecondFactorVerifier>>,
     /// Optional Attestation Status Provider.
     pub status_provider: Option<Arc<dyn AttestationStatusProvider>>,
+    /// Optional provider of extra claims for authorization-code tokens.
+    pub pre_sign_claims_provider: Option<Arc<dyn PreSignClaimsProvider>>,
 }
 
 impl Op<Missing, Missing> {
@@ -41,6 +44,7 @@ impl Op<Missing, Missing> {
             challenge_store: None,
             second_factor_verifier: None,
             status_provider: None,
+            pre_sign_claims_provider: None,
         }
     }
 }
@@ -54,6 +58,7 @@ pub struct OpBuilder<E, S> {
     challenge_store: Option<Arc<dyn EnrolmentChallengeStore>>,
     second_factor_verifier: Option<Arc<dyn SecondFactorVerifier>>,
     status_provider: Option<Arc<dyn AttestationStatusProvider>>,
+    pre_sign_claims_provider: Option<Arc<dyn PreSignClaimsProvider>>,
 }
 
 impl<E, S> OpBuilder<E, S> {
@@ -86,6 +91,19 @@ impl<E, S> OpBuilder<E, S> {
         self.status_provider = Some(provider);
         self
     }
+
+    /// Set the provider that adds claims to authorization-code tokens
+    /// before they are signed. See [`PreSignClaimsProvider`].
+    ///
+    /// The framework layers read it from the built `Op`: actix's
+    /// `configure_op` registers it, and in axum the router must be passed
+    /// through `OpState::with_pre_sign_claims` (or given an
+    /// `Extension(provider)` layer). Only the `authorization_code` grant
+    /// consults it.
+    pub fn pre_sign_claims_provider(mut self, provider: Arc<dyn PreSignClaimsProvider>) -> Self {
+        self.pre_sign_claims_provider = Some(provider);
+        self
+    }
 }
 
 impl<S> OpBuilder<Missing, S> {
@@ -99,6 +117,7 @@ impl<S> OpBuilder<Missing, S> {
             challenge_store: self.challenge_store,
             second_factor_verifier: self.second_factor_verifier,
             status_provider: self.status_provider,
+            pre_sign_claims_provider: self.pre_sign_claims_provider,
         }
     }
 }
@@ -117,6 +136,7 @@ impl<E> OpBuilder<E, Missing> {
             challenge_store: self.challenge_store,
             second_factor_verifier: self.second_factor_verifier,
             status_provider: self.status_provider,
+            pre_sign_claims_provider: self.pre_sign_claims_provider,
         }
     }
 }
@@ -143,6 +163,7 @@ impl
             challenge_store: self.challenge_store,
             second_factor_verifier: self.second_factor_verifier,
             status_provider: self.status_provider,
+            pre_sign_claims_provider: self.pre_sign_claims_provider,
         }
     }
 }
@@ -283,6 +304,18 @@ mod tests {
         }
     }
 
+    struct DummyPreSign;
+
+    #[async_trait::async_trait]
+    impl crate::PreSignClaimsProvider for DummyPreSign {
+        async fn pre_sign_claims(
+            &self,
+            _ctx: &crate::PreSignContext<'_>,
+        ) -> Result<crate::PreSignClaims, crate::PreSignClaimsError> {
+            Ok(crate::PreSignClaims::new())
+        }
+    }
+
     struct DummyStatusProvider;
     #[async_trait::async_trait]
     impl crate::AttestationStatusProvider for DummyStatusProvider {
@@ -336,10 +369,15 @@ mod tests {
             .challenge_store(Arc::new(DummyChallengeStore))
             .second_factor_verifier(Arc::new(DummySecondFactor))
             .status_provider(Arc::new(DummyStatusProvider))
+            .pre_sign_claims_provider(Arc::new(DummyPreSign))
             .engine(engine)
             .store(store)
             .build();
 
         assert_eq!(op.config.issuer, "http://localhost");
+        assert!(
+            op.pre_sign_claims_provider.is_some(),
+            "provider survives every typestate transition"
+        );
     }
 }

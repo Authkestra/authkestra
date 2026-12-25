@@ -29,6 +29,7 @@ fn default_device_req(device_code: &str) -> TokenRequest {
         client_assertion: None,
         client_assertion_type: None,
         dpop_jkt: None,
+        pre_sign: None,
     }
 }
 

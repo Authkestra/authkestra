@@ -4,6 +4,7 @@ use crate::client_assertion::{
 };
 use crate::config::OpConfig;
 use crate::error::OpError;
+use crate::pre_sign::{self, PreSignContext, PreSignGrant, PreSignHandle};
 use crate::refresh::RefreshToken;
 use crate::store::OpStore;
 use authkestra_engine::token::cert_binding::x5t_s256_thumbprint;
@@ -13,6 +14,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Helper to check if a space-delimited scope string contains an exact scope token.
 pub(crate) fn has_scope(scope: &str, target: &str) -> bool {
@@ -289,6 +291,15 @@ pub struct TokenRequest {
     /// by the grant handlers in this crate.
     #[serde(skip)]
     pub(crate) dpop_jkt: Option<String>,
+
+    /// The deployment's [`PreSignClaimsProvider`], if one is registered.
+    ///
+    /// Server-set exactly like `dpop_jkt` (`#[serde(skip)]`, `pub(crate)`):
+    /// a client can never supply or influence it. It rides on the request so
+    /// `OpStore::handle_authorization_code_grant` overrides that delegate to
+    /// [`default_handle_authorization_code`] keep their signatures.
+    #[serde(skip)]
+    pub(crate) pre_sign: Option<PreSignHandle>,
 }
 
 impl TokenRequest {
@@ -320,6 +331,7 @@ impl TokenRequest {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         }
     }
 
@@ -432,7 +444,7 @@ pub async fn handle_token(
 /// actix handlers) attaches a fresh `DPoP-Nonce` header to every response.
 #[allow(clippy::too_many_arguments)]
 pub async fn handle_token_with_client_cert(
-    mut req: TokenRequest,
+    req: TokenRequest,
     auth_header: Option<&str>,
     config: &OpConfig,
     op_store: &mut dyn OpStore,
@@ -440,6 +452,36 @@ pub async fn handle_token_with_client_cert(
     client_cert_der: Option<&[u8]>,
     dpop_header: Option<&str>,
 ) -> Result<TokenResponse, TokenErrorResponse> {
+    handle_token_with_pre_sign_claims(
+        req,
+        auth_header,
+        config,
+        op_store,
+        tokens,
+        client_cert_der,
+        dpop_header,
+        None,
+    )
+    .await
+}
+
+/// Same as [`handle_token_with_client_cert`], with the deployment's
+/// [`PreSignClaimsProvider`](crate::PreSignClaimsProvider), if any.
+///
+/// The provider is consulted only by the `authorization_code` grant, after
+/// the code is validated and before anything is signed.
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_token_with_pre_sign_claims(
+    mut req: TokenRequest,
+    auth_header: Option<&str>,
+    config: &OpConfig,
+    op_store: &mut dyn OpStore,
+    tokens: &TokenManager,
+    client_cert_der: Option<&[u8]>,
+    dpop_header: Option<&str>,
+    pre_sign_provider: Option<Arc<dyn crate::PreSignClaimsProvider>>,
+) -> Result<TokenResponse, TokenErrorResponse> {
+    req.pre_sign = pre_sign_provider.map(PreSignHandle);
     tracing::debug!(grant_type = %req.grant_type, "Processing token request");
 
     // 0. Work out which credential — if any — the request presents.
@@ -1290,31 +1332,61 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
     let mut extra = crate::amr_acr::amr_acr_extra_claims(&auth_code.identity);
     merge_dpop_cnf(&mut extra, req.dpop_jkt.as_deref());
 
-    // Both maps are prepared and validated before the first signature.
-    let claims = op_store
-        .pre_sign_claims(
-            &auth_code.identity.external_id,
-            &client_id,
-            &auth_code.scope,
-        )
-        .await
-        .map_err(|_| {
-            tracing::debug!("Pre-sign claim provider declined token issuance");
-            TokenErrorResponse {
-                error: "server_error".into(),
-                error_description: "Claim enrichment failed".into(),
-            }
-        })?;
     let mut id_extra =
         crate::amr_acr::id_token_extra_claims(&auth_code.identity, &sanitized_identity);
-    merge_pre_sign_claims(&mut extra, claims.access)?;
-    merge_pre_sign_claims(&mut id_extra, claims.id)?;
+    let audience = user_token_audience(&client_id, &client.allowed_audiences);
+
+    // Both maps are prepared and validated before the first signature.
+    if let Some(handle) = req.pre_sign.as_ref() {
+        let audiences = match &audience {
+            Audience::Single(a) => vec![a.clone()],
+            Audience::Multiple(a) => a.clone(),
+        };
+        let ctx = PreSignContext::new(
+            PreSignGrant::AuthorizationCode,
+            &sanitized_identity,
+            &client_id,
+            &auth_code.scope,
+            audiences,
+        );
+        let claims = handle.0.pre_sign_claims(&ctx).await.map_err(|e| {
+            // `warn!`: the provider could not decide (backend down, refusal);
+            // nothing about the deployment is provably wrong.
+            tracing::warn!(
+                client_id = %client_id,
+                error = %error_chain(&e),
+                "Pre-sign claims provider failed; token issuance aborted"
+            );
+            pre_sign_failure()
+        })?;
+        if !claims.id.is_empty() && !has_scope(&auth_code.scope, "openid") {
+            tracing::error!(
+                client_id = %client_id,
+                "Pre-sign claims provider returned ID-token claims but no ID token is issued without the openid scope"
+            );
+            return Err(pre_sign_failure());
+        }
+        for (target, proposed, which) in [
+            (&mut extra, claims.access, "access"),
+            (&mut id_extra, claims.id, "id"),
+        ] {
+            if let Err(names) = pre_sign::merge(target, proposed) {
+                tracing::error!(
+                    client_id = %client_id,
+                    token = which,
+                    claims = ?names,
+                    "Pre-sign claims provider proposed protected or duplicate claims; token issuance aborted"
+                );
+                return Err(pre_sign_failure());
+            }
+        }
+    }
 
     let access_token = match tokens.issue_access_token(
         access_token_issuer(tokens, config),
         sanitized_identity.clone(),
         &client_id,
-        user_token_audience(&client_id, &client.allowed_audiences),
+        audience,
         expires_in,
         scope_opt.clone(),
         extra,
@@ -1395,50 +1467,22 @@ pub async fn default_handle_authorization_code<S: OpStore + ?Sized>(
     })
 }
 
-// Experimental boundary: engine-owned protocol claims cannot be decorated.
-fn merge_pre_sign_claims(
-    target: &mut HashMap<String, serde_json::Value>,
-    proposed: HashMap<String, serde_json::Value>,
-) -> Result<(), TokenErrorResponse> {
-    const RESERVED: &[&str] = &[
-        "iss",
-        "sub",
-        "aud",
-        "exp",
-        "nbf",
-        "iat",
-        "jti",
-        "scope",
-        "client_id",
-        "nonce",
-        "cnf",
-        "identity",
-        "azp",
-        "auth_time",
-        "acr",
-        "amr",
-        "at_hash",
-        "c_hash",
-        "s_hash",
-        "sid",
-        "act",
-        "may_act",
-        "typ",
-        "token_type",
-        "sub_jwk",
-    ];
-    if proposed
-        .keys()
-        .any(|k| k.is_empty() || RESERVED.contains(&k.as_str()) || target.contains_key(k))
-    {
-        tracing::debug!("Pre-sign claim provider supplied a protected or duplicate claim");
-        return Err(TokenErrorResponse {
-            error: "server_error".into(),
-            error_description: "Protected or duplicate claim".into(),
-        });
+fn pre_sign_failure() -> TokenErrorResponse {
+    TokenErrorResponse {
+        error: "server_error".to_string(),
+        error_description: "Failed to generate token".to_string(),
     }
-    target.extend(proposed);
-    Ok(())
+}
+
+fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut cur = e.source();
+    while let Some(c) = cur {
+        out.push_str(": ");
+        out.push_str(&c.to_string());
+        cur = c.source();
+    }
+    out
 }
 
 /// Merges a DPoP `cnf.jkt` confirmation member (RFC 9449 §6.1) into an
@@ -2445,6 +2489,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let clients = authkestra_engine::store::memory::MemoryStore::<
             crate::client::ClientRegistration,
@@ -2515,6 +2560,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let clients = authkestra_engine::store::memory::MemoryStore::<
             crate::client::ClientRegistration,
@@ -2631,6 +2677,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
 
         let res = handle_token(
@@ -2825,6 +2872,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         }
     }
 
@@ -3004,6 +3052,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -3079,6 +3128,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -3159,6 +3209,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -3239,6 +3290,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -3306,6 +3358,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -3418,6 +3471,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         }
     }
 
@@ -3671,6 +3725,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
         let res = handle_token(
             req,
@@ -4015,6 +4070,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         }
     }
 
@@ -5126,6 +5182,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         }
     }
 
@@ -6114,6 +6171,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
 
         let clients = authkestra_engine::store::memory::MemoryStore::<
@@ -6178,6 +6236,7 @@ mod tests {
             client_assertion: None,
             client_assertion_type: None,
             dpop_jkt: None,
+            pre_sign: None,
         };
 
         let clients = authkestra_engine::store::memory::MemoryStore::<
@@ -6698,6 +6757,7 @@ mod tests {
                 client_assertion: None,
                 client_assertion_type: None,
                 dpop_jkt: None,
+                pre_sign: None,
             };
 
             let resp = handle_token_with_client_cert(
@@ -6924,6 +6984,7 @@ mod tests {
                 client_assertion: None,
                 client_assertion_type: None,
                 dpop_jkt: None,
+                pre_sign: None,
             }
         }
 
@@ -6947,6 +7008,7 @@ mod tests {
                 client_assertion: None,
                 client_assertion_type: None,
                 dpop_jkt: None,
+                pre_sign: None,
             }
         }
 

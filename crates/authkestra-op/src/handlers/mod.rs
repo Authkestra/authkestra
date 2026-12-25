@@ -18,7 +18,10 @@ pub use device_authorization::{
 
 /// Token endpoint handler (`/token`).
 pub mod token;
-pub use token::{handle_token, merge_dpop_cnf, TokenErrorResponse, TokenRequest, TokenResponse};
+pub use token::{
+    handle_token, handle_token_with_pre_sign_claims, merge_dpop_cnf, TokenErrorResponse,
+    TokenRequest, TokenResponse,
+};
 
 /// UserInfo endpoint handler (`/userinfo`).
 pub mod userinfo;
