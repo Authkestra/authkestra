@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/Authkestra/authkestra/compare/authkestra-v0.16.3...authkestra-v0.17.0) - 2026-12-25
+
+### Other
+
+- rewrite README opening, bump install to 0.16, add SECURITY.md ([#474](https://github.com/Authkestra/authkestra/pull/474))
+
 ## [0.16.0](https://github.com/Authkestra/authkestra/compare/authkestra-v0.15.3...authkestra-v0.16.0) - 2026-12-10
 
 ### Added
