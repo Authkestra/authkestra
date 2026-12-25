@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a new protocol capability, store adapter, or CLI improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [Protocol Roadmap](https://docs.authkestra.com/concepts/roadmap/) before proposing a feature. Authkestra deliberately defines no `users` table or `UserStore` trait and ships no prebuilt login UI.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Select the area this proposal touches.
+      options:
+        - Core engine / traits
+        - OAuth2 / OIDC / OP
+        - Passkeys / MFA / Passwordless
+        - MCP / AI agent security
+        - Resource server / Policy / SSF
+        - Device signatures (devsig)
+        - Storage backend (SQLx / Redis / custom)
+        - Web framework adapter (Axum / Actix)
+        - ak CLI
+        - Migration engine (SAML / legacy hashes)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Problem or use case
+      description: What problem are you trying to solve, and why does it belong in Authkestra?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Optional API sketch, crate placement, or relevant RFC/specification link.
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or existing crates you evaluated.
+    validations:
+      required: false
