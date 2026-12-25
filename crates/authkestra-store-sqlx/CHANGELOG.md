@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/Authkestra/authkestra/compare/authkestra-store-sqlx-v0.16.3...authkestra-store-sqlx-v0.17.0) - 2026-12-23
+
+### Added
+
+- *(cli)* make generated scaffold modular, pool-shared, and production-ready ([#470](https://github.com/Authkestra/authkestra/pull/470))
+
 ## [0.16.2](https://github.com/Authkestra/authkestra/compare/authkestra-store-sqlx-v0.16.1...authkestra-store-sqlx-v0.16.2) - 2026-12-22
 
 ### Other
