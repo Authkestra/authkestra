@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/Authkestra/authkestra/compare/authkestra-mcp-v0.17.1...authkestra-mcp-v0.18.0) - 2026-12-26
+
+### Other
+
+- migrate workspace timestamps from chrono to time ([#472](https://github.com/Authkestra/authkestra/pull/472))
+
 ## [0.15.0](https://github.com/Authkestra/authkestra/compare/authkestra-mcp-v0.14.0...authkestra-mcp-v0.15.0) - 2026-11-07
 
 ### Fixed
