@@ -87,6 +87,12 @@ pub mod redis_store;
 pub mod config;
 pub use config::OpConfig;
 
+/// Pre-signing claim enrichment for the authorization-code grant.
+pub mod pre_sign;
+pub use pre_sign::{
+    PreSignClaims, PreSignClaimsError, PreSignClaimsProvider, PreSignContext, PreSignGrant,
+};
+
 // `handlers` contains the implementation of the OP endpoints.
 /// Unified OpBuilder pattern
 pub mod builder;

@@ -170,6 +170,7 @@ fn bare_request(grant_type: &str) -> TokenRequest {
         client_assertion: None,
         client_assertion_type: None,
         dpop_jkt: None,
+        pre_sign: None,
     }
 }
 

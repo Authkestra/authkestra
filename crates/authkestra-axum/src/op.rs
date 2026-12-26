@@ -15,7 +15,7 @@ use authkestra_op::{
             CompleteChallengeRequest, EnrolStartRequest, ReissueStartRequest,
         },
         jwks::JwksResponse,
-        token::{handle_token_with_client_cert, TokenErrorResponse, TokenRequest},
+        token::{handle_token_with_pre_sign_claims, TokenErrorResponse, TokenRequest},
         userinfo::{handle_userinfo, UserInfoErrorResponse, UserInfoRequest},
     },
     OpError,
@@ -216,10 +216,17 @@ fn extract_dpop_header(headers: &HeaderMap) -> Result<Option<&str>, TokenErrorRe
 /// acceptor configured to require and expose client certificates, or a
 /// trusted reverse-proxy header the host has already validated and decoded
 /// to DER). See `ClientCertificateDer`'s doc comment.
+///
+/// `pre_sign` is the deployment's [`authkestra_op::PreSignClaimsProvider`],
+/// supplied the same way: layer
+/// `Extension(provider)` (an `Arc<dyn PreSignClaimsProvider>`, e.g. the one
+/// registered on `Op::pre_sign_claims_provider`) onto the router. Without it
+/// the authorization-code grant issues tokens exactly as before.
 pub async fn axum_token_handler<AppState>(
     State(state): State<AppState>,
     headers: HeaderMap,
     cert: Option<Extension<ClientCertificateDer>>,
+    pre_sign: Option<Extension<Arc<dyn authkestra_op::PreSignClaimsProvider>>>,
     Form(req): Form<TokenRequest>,
 ) -> Response
 where
@@ -257,7 +264,7 @@ where
     };
 
     let mut store = op_store.clone_op_store();
-    let response = match handle_token_with_client_cert(
+    let response = match handle_token_with_pre_sign_claims(
         req,
         auth_header,
         &config,
@@ -265,6 +272,7 @@ where
         tokens.as_ref(),
         client_cert_der.as_deref(),
         dpop_header,
+        pre_sign.map(|Extension(p)| p),
     )
     .await
     {
@@ -750,6 +758,26 @@ pub type CompleteOp = authkestra_op::Op<
 /// A newtype wrapper around `CompleteOp` to implement `axum::extract::FromRef` and bypass orphan rules.
 #[derive(Clone)]
 pub struct OpState(pub CompleteOp);
+
+impl OpState {
+    /// Layers the [`authkestra_op::PreSignClaimsProvider`] registered on the
+    /// `Op` (if any) onto `router`, so `axum_token_handler` can see it.
+    ///
+    /// The token handler reads the provider from a request extension, as it
+    /// does the mTLS certificate, so that no new bound is added to its
+    /// `AppState`. Without this call (or an equivalent
+    /// `Extension(provider)` layer) a provider registered on the `Op` is not
+    /// consulted and tokens carry no extra claims.
+    pub fn with_pre_sign_claims<S>(&self, router: axum::Router<S>) -> axum::Router<S>
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        match &self.0.pre_sign_claims_provider {
+            Some(provider) => router.layer(Extension(provider.clone())),
+            None => router,
+        }
+    }
+}
 
 impl FromRef<OpState> for Result<Arc<dyn authkestra_op::CloneableOpStore>, AxumError> {
     fn from_ref(state: &OpState) -> Self {

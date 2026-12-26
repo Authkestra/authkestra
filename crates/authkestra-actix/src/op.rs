@@ -15,7 +15,7 @@ use authkestra_op::{
             CompleteChallengeRequest, EnrolStartRequest, ReissueStartRequest,
         },
         jwks::JwksResponse,
-        token::{handle_token_with_client_cert, TokenErrorResponse, TokenRequest},
+        token::{handle_token_with_pre_sign_claims, TokenErrorResponse, TokenRequest},
         userinfo::{handle_userinfo, UserInfoErrorResponse, UserInfoRequest},
     },
     OpError,
@@ -170,6 +170,7 @@ pub async fn actix_token_handler(
     op_store: web::Data<Arc<dyn authkestra_op::CloneableOpStore>>,
     tokens: web::Data<Arc<TokenManager>>,
     config: web::Data<OpConfig>,
+    pre_sign: Option<web::Data<Arc<dyn authkestra_op::PreSignClaimsProvider>>>,
 ) -> impl Responder {
     tracing::debug!(grant_type = %req.grant_type, "Handling OP token request (actix)");
 
@@ -194,7 +195,7 @@ pub async fn actix_token_handler(
     };
 
     let mut store = op_store.get_ref().clone_op_store();
-    match handle_token_with_client_cert(
+    match handle_token_with_pre_sign_claims(
         req.into_inner(),
         auth_header,
         config.get_ref(),
@@ -202,6 +203,7 @@ pub async fn actix_token_handler(
         tokens.get_ref().as_ref(),
         client_cert_der.as_deref(),
         dpop_header,
+        pre_sign.map(|d| d.get_ref().clone()),
     )
     .await
     {
@@ -604,6 +606,9 @@ impl OpActixExt for &mut web::ServiceConfig {
             self.app_data(web::Data::new(verifier));
         }
         if let Some(provider) = op.status_provider {
+            self.app_data(web::Data::new(provider));
+        }
+        if let Some(provider) = op.pre_sign_claims_provider {
             self.app_data(web::Data::new(provider));
         }
         self
