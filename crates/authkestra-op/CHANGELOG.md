@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/Authkestra/authkestra/compare/authkestra-op-v0.17.1...authkestra-op-v0.18.0) - 2026-12-26
+
+### Added
+
+- *(op)* allow validated authorization-code claims enrichment before signing ([#473](https://github.com/Authkestra/authkestra/pull/473))
+
+### Other
+
+- migrate workspace timestamps from chrono to time ([#472](https://github.com/Authkestra/authkestra/pull/472))
+
 ## [0.17.1](https://github.com/Authkestra/authkestra/compare/authkestra-op-v0.17.0...authkestra-op-v0.17.1) - 2026-12-25
 
 ### Other
