@@ -10,11 +10,9 @@
 [![Crates.io](https://img.shields.io/crates/v/authkestra.svg)](https://crates.io/crates/authkestra)
 [![Docs](https://docs.rs/authkestra/badge.svg)](https://docs.rs/authkestra)
 
-Auth bugs in Rust backends usually show up at runtime: a session call with no store behind it, a callback with no CSRF state, a provider that was never registered. With Authkestra, a wrong auth setup does not compile.
+Authkestra compiles auth into your Axum or Actix Web binary. You keep your own UI and database, with no hosted IdP or sidecar.
 
-It runs in-process on Axum or Actix Web. You bring your own UI and database, and no hosted service is involved.
-
-- Typestate builder: methods for things you have not configured do not exist, so the compiler catches misconfiguration.
+- Typestate session and token wiring: `Engine<S, T>` tracks whether a session store and token manager are configured, so calling `create_session()`, `issue_token()`, or mismatched Axum extractors without them fails at compile time.
 - Sign-in: GitHub, Google, Discord, or any OIDC provider, plus passkeys, TOTP, magic links, email/SMS codes, and recovery codes.
 - Your database, your schema: trait-based stores (`KvStore`, `SessionStore`, `CredentialStore`, `OpStore`), with memory, Redis, and SQL (`sqlx`) included.
 - Become your own identity provider with `authkestra-op`.
@@ -148,7 +146,7 @@ See the [Protocol Roadmap](https://docs.authkestra.com/concepts/roadmap/) and [`
 
 ## Design principles
 
-- **Typestate builder**: `Engine::builder()` exposes methods only when their prerequisites are present, turning misconfigurations into compile errors.
+- **Typestate session and token wiring**: `Engine::builder()` tracks the session store and token manager in `Engine<S, T>`, so session and token APIs (and Axum `FromRef` extractors) only exist when those dependencies are wired.
 - **Trait objects for I/O paths**: `Box<dyn AuthMethod>` and similar trait objects keep compile times down without hurting I/O-bound paths.
 - **Framework-agnostic core**: `authkestra-engine` has no web framework dependency. Axum and Actix adapters expose explicit extractors such as `AuthSession(session)`.
 - **Explicit plugin traits**: extensions implement `AuthMethod` or `Flow` instead of relying on ordering-dependent middleware.
